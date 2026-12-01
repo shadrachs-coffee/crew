@@ -1,0 +1,218 @@
+import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core'
+
+// Conventions: timestamps are UTC epoch milliseconds; money is integer cents; durations are minutes.
+// Calendar dates (business days, hire dates) are 'YYYY-MM-DD' strings in the store's local time zone.
+
+export const stores = sqliteTable('stores', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  address: text('address').notNull().default(''),
+  phone: text('phone'),
+  timezone: text('timezone').notNull().default('America/Chicago'),
+  // Customer opening hours as minutes from local midnight.
+  weekdayOpen: integer('weekday_open').notNull(),
+  weekdayClose: integer('weekday_close').notNull(),
+  saturdayOpen: integer('saturday_open').notNull(),
+  saturdayClose: integer('saturday_close').notNull(),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+})
+
+export const users = sqliteTable(
+  'users',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    firstName: text('first_name').notNull(),
+    lastName: text('last_name').notNull(),
+    phone: text('phone').notNull(), // E.164, e.g. +18705551234
+    access: text('access', { enum: ['admin', 'regional', 'manager', 'crew'] }).notNull().default('crew'),
+    role: text('role', {
+      enum: ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager', 'manager'],
+    }),
+    storeId: integer('store_id').references(() => stores.id),
+    wageCents: integer('wage_cents'),
+    hireDate: text('hire_date'),
+    lastReviewDate: text('last_review_date'),
+    lastRaiseDate: text('last_raise_date'),
+    pinHash: text('pin_hash'),
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('users_phone_unique').on(t.phone),
+    uniqueIndex('users_store_pin_unique').on(t.storeId, t.pinHash),
+    index('users_store_idx').on(t.storeId),
+  ],
+)
+
+export const regionalStores = sqliteTable(
+  'regional_stores',
+  {
+    userId: integer('user_id').notNull().references(() => users.id),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.storeId] })],
+)
+
+export const sessions = sqliteTable('sessions', {
+  id: text('id').primaryKey(), // SHA-256 of the cookie token
+  userId: integer('user_id').notNull().references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+})
+
+// Only used when AUTH_MODE=demo (Twilio Verify stores its own codes).
+export const loginCodes = sqliteTable('login_codes', {
+  phone: text('phone').primaryKey(),
+  codeHash: text('code_hash').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: integer('expires_at').notNull(),
+})
+
+export const devices = sqliteTable('devices', {
+  id: text('id').primaryKey(), // SHA-256 of the device cookie token
+  storeId: integer('store_id').notNull().references(() => stores.id),
+  name: text('name').notNull(),
+  registeredBy: integer('registered_by').notNull().references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+  revokedAt: integer('revoked_at'),
+})
+
+export const weeks = sqliteTable(
+  'weeks',
+  {
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    weekStart: text('week_start').notNull(), // Monday, YYYY-MM-DD
+    status: text('status', { enum: ['draft', 'published'] }).notNull().default('draft'),
+    publishedAt: integer('published_at'),
+    editedSincePublish: integer('edited_since_publish', { mode: 'boolean' }).notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.weekStart] })],
+)
+
+export const shifts = sqliteTable(
+  'shifts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    userId: integer('user_id').notNull().references(() => users.id),
+    date: text('date').notNull(), // local business date
+    startsAt: integer('starts_at').notNull(), // UTC ms
+    endsAt: integer('ends_at').notNull(), // UTC ms
+    // Ordered list of { position, minutes }. One entry = a regular shift; more = hybrid.
+    segments: text('segments', { mode: 'json' }).$type<{ position: string; minutes: number }[]>().notNull(),
+    note: text('note'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('shifts_store_date_idx').on(t.storeId, t.date), index('shifts_user_date_idx').on(t.userId, t.date)],
+)
+
+export const timeOff = sqliteTable(
+  'time_off',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    startDate: text('start_date').notNull(),
+    endDate: text('end_date').notNull(),
+    type: text('type', { enum: ['paid', 'unpaid'] }).notNull(),
+    note: text('note'),
+    status: text('status', { enum: ['pending', 'approved', 'denied', 'cancelled'] }).notNull().default('pending'),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    decidedBy: integer('decided_by').references(() => users.id),
+    decidedAt: integer('decided_at'),
+    decisionNote: text('decision_note'),
+  },
+  (t) => [index('time_off_store_idx').on(t.storeId, t.status)],
+)
+
+export const punches = sqliteTable(
+  'punches',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    type: text('type', { enum: ['clock_in', 'break_start', 'break_end', 'clock_out'] }).notNull(),
+    at: integer('at').notNull(), // UTC ms
+    breakPaid: integer('break_paid', { mode: 'boolean' }), // only on break_start
+    source: text('source', { enum: ['kiosk', 'manager'] }).notNull(),
+    deviceId: text('device_id'),
+    deletedAt: integer('deleted_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('punches_user_at_idx').on(t.userId, t.at), index('punches_store_at_idx').on(t.storeId, t.at)],
+)
+
+export const timesheetApprovals = sqliteTable(
+  'timesheet_approvals',
+  {
+    userId: integer('user_id').notNull().references(() => users.id),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    weekStart: text('week_start').notNull(),
+    approvedBy: integer('approved_by').notNull().references(() => users.id),
+    approvedAt: integer('approved_at').notNull(),
+    workedMinutes: integer('worked_minutes').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.storeId, t.weekStart] })],
+)
+
+export const followUps = sqliteTable('follow_ups', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull().references(() => users.id),
+  storeId: integer('store_id').notNull().references(() => stores.id),
+  note: text('note').notNull(),
+  dueDate: text('due_date').notNull(),
+  doneAt: integer('done_at'),
+  createdBy: integer('created_by').notNull().references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+})
+
+export const raiseRequests = sqliteTable('raise_requests', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull().references(() => users.id),
+  storeId: integer('store_id').notNull().references(() => stores.id),
+  requestedBy: integer('requested_by').notNull().references(() => users.id),
+  fromRole: text('from_role'),
+  toRole: text('to_role'),
+  fromWageCents: integer('from_wage_cents'),
+  toWageCents: integer('to_wage_cents'),
+  note: text('note').notNull(),
+  // pending -> approved/denied by regional. 'awaiting_admin' when a regional's own change needs an admin.
+  status: text('status', { enum: ['pending', 'awaiting_admin', 'approved', 'denied'] }).notNull().default('pending'),
+  decidedBy: integer('decided_by').references(() => users.id),
+  decidedAt: integer('decided_at'),
+  decisionNote: text('decision_note'),
+  createdAt: integer('created_at').notNull(),
+})
+
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).notNull(),
+})
+
+export const auditLog = sqliteTable(
+  'audit_log',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    actorId: integer('actor_id').references(() => users.id),
+    storeId: integer('store_id'),
+    action: text('action').notNull(),
+    entity: text('entity').notNull(),
+    entityId: text('entity_id'),
+    before: text('before', { mode: 'json' }),
+    after: text('after', { mode: 'json' }),
+    reason: text('reason'),
+    at: integer('at').notNull(),
+  },
+  (t) => [index('audit_at_idx').on(t.at), index('audit_entity_idx').on(t.entity, t.entityId)],
+)
+
+export const notifications = sqliteTable('notifications', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull().references(() => users.id),
+  kind: text('kind').notNull(),
+  body: text('body').notNull(),
+  status: text('status', { enum: ['sent', 'logged', 'failed'] }).notNull(),
+  error: text('error'),
+  createdAt: integer('created_at').notNull(),
+})

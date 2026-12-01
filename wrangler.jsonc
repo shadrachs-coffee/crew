@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "crew",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "crew-db",
+      "database_id": "43a076ac-722b-471f-aa60-b15630b451d1",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // "demo": codes are shown on screen (no texts sent). "twilio": real texts via Twilio Verify.
+    // Switch to "twilio" after setting TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_VERIFY_SID,
+    // TWILIO_FROM_NUMBER with `wrangler secret put`.
+    "AUTH_MODE": "demo"
+  },
+  "triggers": { "crons": ["15 * * * *"] },
+  "observability": { "enabled": true }
+}
