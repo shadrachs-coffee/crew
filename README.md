@@ -13,6 +13,7 @@ Shadrach's Coffee's internal app for scheduling, the time clock, time off, and t
 | 2. Replace When I Work: schedule builder (hybrid shifts, coverage, 40h warning, copy/clear/publish, 13 weeks), time clock tablet (PIN), timesheets + punch fixes, time off, employee views, text notifications, payroll export, When I Work team import | Done (see open questions) |
 | 3. Growth: reviews, raise eligibility, follow-ups, raise & promotion approvals | Done (report card shows a placeholder until Phase 4 data exists) |
 | 4. Performance: Touchpoint import, report cards, insights, regional sales overview | Not started. The regional overview shows open items and scheduled labor for now. |
+| Auto-schedule (from the prototype): per-store rules, generate / fill a draft week, undo, rule + availability warnings while editing, availability and position/shift preferences | Done. Uses store hours, availability, time off, roles and preferences. Touchpoint demand, report-card scores, promo days and labor % plug in once Phase 4 data exists (`shared/autoschedule.ts`). |
 
 ## Demo mode
 

@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import type { Access, Position, PunchType, Role, Settings } from '../../../shared/constants'
+import type { AutoConfig, Availability, Preferences } from '../../../shared/autoschedule'
 
 export class ApiError extends Error {
   constructor(
@@ -55,7 +56,7 @@ export interface Store {
 }
 
 export interface Me {
-  user: { id: number; access: Access; storeId: number | null; regionalStoreIds: number[]; firstName: string; lastName: string; phone: string; role: Role | null; hasPin: boolean }
+  user: { id: number; access: Access; storeId: number | null; regionalStoreIds: number[]; firstName: string; lastName: string; phone: string; role: Role | null; hasPin: boolean; preferences: StoredPreferences | null; availability: Availability | null }
   managedStores: Store[]
   homeStore: Store | null
   canSeeReportCards: boolean
@@ -78,6 +79,7 @@ export interface Shift {
   endsAt: number
   segments: Segment[]
   note: string | null
+  source?: 'manual' | 'auto'
 }
 
 export interface SchedulePayload {
@@ -92,8 +94,11 @@ export interface SchedulePayload {
   lastWeek: string
   overtimeMinutes: number
   maxShiftMinutes: number
-  people: { id: number; name: string; firstName: string; role: Role | null }[]
+  people: { id: number; name: string; firstName: string; role: Role | null; availability: Availability | null; preferences: StoredPreferences | null }[]
   shifts: Shift[]
+  /** The store's shifts in the weeks around this one (for rule warnings). */
+  context: { userId: number; date: string; startMin: number; endMin: number; segments: Segment[] }[]
+  auto: AutoConfig
   timeOff: { id: number; userId: number; startDate: string; endDate: string; status: 'approved' | 'pending'; type: string }[]
 }
 
@@ -112,6 +117,8 @@ export interface Person {
   wageCents: number | null
   hasPin: boolean
   active: boolean
+  availability: Availability | null
+  preferences: StoredPreferences | null
   nextReview?: string | null
   nextRaise?: string | null
   reviewDue?: 'overdue' | 'due' | null
@@ -216,3 +223,24 @@ export interface FollowUp {
 }
 
 export type { Settings }
+
+export type { AutoConfig, Availability, Preferences }
+export type StoredPreferences = Preferences & { updatedAt?: number; updatedBy?: string | null }
+
+export interface AutoGenerateResult {
+  mode: 'replace' | 'fill'
+  created: number[]
+  removed: { userId: number; date: string; startMin: number; endMin: number; segments: Segment[]; note: string | null; source?: string }[]
+  rejected: string[]
+  report: {
+    shiftCount: number
+    totalMinutes: number
+    wageCents: number
+    unfilled: { date: string; startMin: number; endMin: number; position: Position; lead: boolean; why: string }[]
+    why: { samePos: number; sat: number; leaders: number }
+    leaders: { userId: number; firstName: string; role: Role | null; missing: Position[]; swaps: number; floaterShifts: number }[]
+    prefStats: { n: number; like: number; avoid: number; timeN: number; timeOk: number; timeBad: number }
+    underTarget: { name: string; minutes: number; target: number }[]
+    config: AutoConfig
+  }
+}

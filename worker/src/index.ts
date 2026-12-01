@@ -5,6 +5,7 @@ import { makeDb, type AppEnv, type Env } from './lib/core'
 import { authRoutes, loadUserFromSession } from './routes/auth'
 import { followUpRoutes, raiseRoutes, teamRoutes } from './routes/team'
 import { scheduleRoutes } from './routes/schedule'
+import { autoRoutes } from './routes/autoschedule'
 import { timeOffRoutes } from './routes/timeoff'
 import { deviceRoutes, kioskRoutes, missedPunchJob, payrollRoutes, timesheetRoutes } from './routes/timeclock'
 import { adminRoutes, dashboardRoutes, importRoutes, meRoutes } from './routes/misc'
@@ -39,6 +40,7 @@ app.route('/dashboard', dashboardRoutes)
 app.route('/team', teamRoutes)
 app.route('/follow-ups', followUpRoutes)
 app.route('/raises', raiseRoutes)
+app.route('/schedule/auto', autoRoutes)
 app.route('/schedule', scheduleRoutes)
 app.route('/time-off', timeOffRoutes)
 app.route('/devices', deviceRoutes)

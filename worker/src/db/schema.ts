@@ -1,4 +1,5 @@
 import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core'
+import type { Availability, Preferences } from '../../../shared/autoschedule'
 
 // Conventions: timestamps are UTC epoch milliseconds; money is integer cents; durations are minutes.
 // Calendar dates (business days, hire dates) are 'YYYY-MM-DD' strings in the store's local time zone.
@@ -34,6 +35,10 @@ export const users = sqliteTable(
     lastReviewDate: text('last_review_date'),
     lastRaiseDate: text('last_raise_date'),
     pinHash: text('pin_hash'),
+    // What days/hours they can work and how many hours a week they want. Set by a manager.
+    availability: text('availability', { mode: 'json' }).$type<Availability>(),
+    // Favorite / avoid positions and morning / evening. Set by the person or a manager.
+    preferences: text('preferences', { mode: 'json' }).$type<Preferences & { updatedAt?: number; updatedBy?: string | null }>(),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
     createdAt: integer('created_at').notNull(),
   },
@@ -101,10 +106,19 @@ export const shifts = sqliteTable(
     // Ordered list of { position, minutes }. One entry = a regular shift; more = hybrid.
     segments: text('segments', { mode: 'json' }).$type<{ position: string; minutes: number }[]>().notNull(),
     note: text('note'),
+    source: text('source', { enum: ['manual', 'auto'] }).notNull().default('manual'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('shifts_store_date_idx').on(t.storeId, t.date), index('shifts_user_date_idx').on(t.userId, t.date)],
 )
+
+// Per-store auto-schedule rules (see shared/autoschedule.ts AutoConfig).
+export const autoScheduleConfigs = sqliteTable('auto_schedule_configs', {
+  storeId: integer('store_id').primaryKey().references(() => stores.id),
+  config: text('config', { mode: 'json' }).notNull(),
+  updatedBy: integer('updated_by').references(() => users.id),
+  updatedAt: integer('updated_at').notNull(),
+})
 
 export const timeOff = sqliteTable(
   'time_off',

@@ -6,6 +6,7 @@ import { api, useAction, useApi, type Shift, type TimeOffRequest, type Timesheet
 import { localToday, useWeekParam } from '../lib/util'
 import { Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Row, SegmentBar, Segmented, Stat, Textarea, toast, type Status } from '../ui/kit'
 import { WeekPicker } from '../ui/WeekPicker'
+import { PreferencesForm } from '../ui/Planning'
 
 type MyShift = Shift & { storeName: string; with: string[] }
 
@@ -82,7 +83,20 @@ export function MySchedulePage() {
           })}
         </div>
       )}
+      {me.user.storeId != null && <MyPreferences />}
     </div>
+  )
+}
+
+function MyPreferences() {
+  const { me } = useApp()
+  const save = useAction((preferences: unknown) => api('/me/preferences', { method: 'PUT', body: { preferences } }))
+  return (
+    <section className="mt-6 rounded-xl border border-line bg-surface p-4">
+      <h2 className="text-[15px] font-semibold tracking-[-0.01em]">Position & shift preferences</h2>
+      <p className="mb-3 mt-0.5 text-[12.5px] text-muted">Change these any time. No approval needed.</p>
+      <PreferencesForm self value={me.user.preferences} saving={save.isPending} error={save.error} onSave={(v) => save.mutate(v, { onSuccess: () => toast('Preferences saved. Your manager can see them, and auto-schedule takes them into account.') })} />
+    </section>
   )
 }
 

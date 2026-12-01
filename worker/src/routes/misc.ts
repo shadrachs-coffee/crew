@@ -20,6 +20,7 @@ import { DEFAULT_SETTINGS, ROLES, type Role } from '../../../shared/constants'
 import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, weekDays } from '../../../shared/dates'
 import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
+import { validatePreferences } from '../../../shared/autoschedule'
 import { buildTimesheet, missedPunches } from './timeclock'
 
 // ---------------------------------------------------------------------------
@@ -36,12 +37,24 @@ meRoutes.get('/', async (c) => {
   const settings = await loadSettings(db)
   const me = (await usersByIds(db, [user.id]))[0]
   return c.json({
-    user: { ...user, phone: me.phone, role: me.role, hasPin: !!me.pinHash },
+    user: { ...user, phone: me.phone, role: me.role, hasPin: !!me.pinHash, preferences: me.preferences ?? null, availability: me.availability ?? null },
     managedStores: stores.filter((s) => managed.includes(s.id)),
     homeStore: stores.find((s) => s.id === user.storeId) ?? null,
     canSeeReportCards: canSeeReportCards(user, settings),
     authMode: c.env.AUTH_MODE,
   })
+})
+
+/** Anyone can set their own position and morning / evening preferences. No approval needed. */
+meRoutes.put('/preferences', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ preferences: unknown }>(c)
+  const { value, errors } = validatePreferences(b.preferences)
+  if (errors.length) return c.json({ error: errors[0], errors }, 422)
+  const prefs = value && { ...value, updatedAt: Date.now(), updatedBy: null }
+  await db.update(schema.users).set({ preferences: prefs }).where(eq(schema.users.id, user.id))
+  return c.json({ preferences: prefs })
 })
 
 meRoutes.get('/schedule', async (c) => {

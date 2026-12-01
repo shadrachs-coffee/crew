@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react'
 import { POSITION_LABEL, POSITION_SHORT, POSITIONS, ROLE_LABEL, ROLES, type Position, type Role } from '../../../shared/constants'
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
 import { coverage, shiftMinutes } from '../../../shared/rules'
+import { availabilityWarning, fromSegments, ruleWarnings } from '../../../shared/autoschedule'
 import { useApp } from '../App'
 import { api, useAction, useApi, type SchedulePayload, type Segment, type Shift } from '../lib/api'
 import { fromTimeInput, toTimeInput, useWeekParam } from '../lib/util'
 import { Button, cx, ErrorNote, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Pill, PositionLegend, PositionSwatch, SegmentBar, Select, toast, Textarea } from '../ui/kit'
 import { WeekPicker } from '../ui/WeekPicker'
+import { AutoScheduleBar } from './AutoSchedule'
 
 export function SchedulePage() {
   const { store } = useApp()
@@ -92,6 +94,7 @@ export function SchedulePage() {
           ))}
         </div>
       ) : null}
+      <AutoScheduleBar data={d} week={week} />
       {!d.editable && <div className="mb-4 text-[12.5px] text-muted">This week can’t be edited (it’s in the past or more than 13 weeks out).</div>}
 
       <div className="mb-3">
@@ -147,7 +150,8 @@ export function SchedulePage() {
                     )
                   })}
                   <td className="px-3 py-2 text-right align-top">
-                    <div className={cx('text-[14px] font-medium tabular-nums', over && 'text-accent')}>{fmtDuration(mins)}</div>
+                    <div className={cx('text-[14px] font-medium tabular-nums', (over || (p.availability && mins > p.availability.weekMinutes)) && 'text-accent')}>{fmtDuration(mins)}</div>
+                    {p.availability && <div className="text-[11px] tabular-nums text-faint">wants {fmtDuration(p.availability.weekMinutes)}</div>}
                     {over && <div className="text-[11px] text-accent">Over {d.overtimeMinutes / 60}h</div>}
                   </td>
                 </tr>
@@ -228,8 +232,9 @@ function ShiftChip({ shift, onClick }: { shift: Shift; onClick: () => void }) {
   const hybrid = shift.segments.length > 1
   return (
     <button type="button" onClick={onClick} className="flex w-full cursor-pointer flex-col gap-1 rounded-lg border border-line bg-bg px-2 py-1.5 text-left transition-[background-color,border-color] duration-150 hover:border-line-strong hover:bg-hover">
-      <span className="text-[13px] font-medium tabular-nums">
+      <span className="flex items-center justify-between gap-1 text-[13px] font-medium tabular-nums">
         {fmtMinutesOfDay(shift.startMin, true)}–{fmtMinutesOfDay(shift.endMin, true)}
+        {shift.source === 'auto' && <span className="rounded bg-sunken px-1 text-[10px] font-medium text-faint" title="Made by auto-schedule">Auto</span>}
       </span>
       <SegmentBar segments={shift.segments} />
       <span className="truncate text-[11.5px] text-muted">{hybrid ? shift.segments.map((s) => POSITION_SHORT[s.position]).join(' → ') : POSITION_LABEL[shift.segments[0]?.position]}</span>
@@ -272,6 +277,22 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   const localError =
     !(total > 0) ? 'End time must be after start time.' : total > data.maxShiftMinutes ? `Shifts can’t be longer than ${data.maxShiftMinutes / 60} hours.` : segments.some((x) => x.minutes <= 0) ? 'Each position needs some time.' : null
   const off = data.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
+  const warnings = useMemo(() => {
+    const person = data.people.find((p) => p.id === userId)
+    if (!person || localError) return []
+    const others = [...data.shifts.filter((x) => x.id !== s?.id), ...data.context].map((x) => fromSegments(x.date, x.userId, x.startMin, x.segments))
+    const w = ruleWarnings({
+      config: data.auto,
+      shift: fromSegments(date, userId, startMin, segments),
+      firstName: person.firstName,
+      role: person.role,
+      others,
+      roles: new Map(data.people.map((p) => [p.id, p.role])),
+      positionLabel: (p) => POSITION_LABEL[p],
+    })
+    const a = availabilityWarning(person.availability, person.firstName, date, startMin, endMin, (m) => fmtMinutesOfDay(m, true))
+    return a ? [a, ...w] : w
+  }, [data, userId, date, startMin, endMin, segments, localError, s?.id])
 
   return (
     <Modal
@@ -319,6 +340,9 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
             <Input type="time" step={900} value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
+        {warnings.map((w) => (
+          <ErrorNote key={w} error={w} />
+        ))}
         {off && <Pill status={off.status === 'approved' ? 'warning' : 'pending'}>{off.status === 'approved' ? 'Has approved time off this day' : 'Has requested this day off'}</Pill>}
 
         <div className="flex flex-col gap-2">

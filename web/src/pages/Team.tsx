@@ -5,6 +5,7 @@ import { canRecommendRaise, percentChange } from '../../../shared/rules'
 import { useApp } from '../App'
 import { api, useAction, useApi, type FollowUp, type Person, type RaiseRequest } from '../lib/api'
 import { localToday } from '../lib/util'
+import { AvailabilityForm, PreferencesForm, prefSummary } from '../ui/Planning'
 import { Button, Checkbox, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, PageHeader, Pill, Row, Segmented, Select, Textarea, toast, type Status } from '../ui/kit'
 
 const dollarsToCents = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100))
@@ -251,6 +252,8 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const review = useAction(() => api(`/team/${p.id}/review`, { body: {} }))
   const pin = useAction(() => api<{ pin: string }>(`/team/${p.id}/pin`, { body: pinInput ? { pin: pinInput } : {} }))
   const setActive = useAction((active: boolean) => api(`/team/${p.id}`, { method: 'PATCH', body: { active } }))
+  const saveAvail = useAction((availability: unknown) => api(`/team/${p.id}/availability`, { method: 'PUT', body: { availability } }))
+  const savePrefs = useAction((preferences: unknown) => api(`/team/${p.id}/preferences`, { method: 'PUT', body: { preferences } }))
 
   // Recommendation (store managers)
   const recommendBlock = canRecommendRaise(me.user, p)
@@ -428,6 +431,20 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
           )}
           <ErrorNote error={pin.error ?? review.error} />
         </section>
+
+        {p.storeId != null && p.role != null && (
+          <>
+            <section className="flex flex-col gap-3 border-t border-line pt-4">
+              <Eyebrow>Availability (used by auto-schedule)</Eyebrow>
+              <AvailabilityForm value={p.availability} saving={saveAvail.isPending} error={saveAvail.error} onSave={(a) => saveAvail.mutate(a, { onSuccess: () => toast(a ? 'Availability saved.' : 'Availability cleared.') })} />
+            </section>
+            <section className="flex flex-col gap-3 border-t border-line pt-4">
+              <Eyebrow>Position & shift preferences</Eyebrow>
+              {p.preferences && <div className="text-[12.5px] text-muted">{prefSummary(p.preferences) || 'No favorites set.'}</div>}
+              <PreferencesForm value={p.preferences} saving={savePrefs.isPending} error={savePrefs.error} onSave={(v) => savePrefs.mutate(v, { onSuccess: () => toast(`Preferences saved for ${p.firstName}.`) })} />
+            </section>
+          </>
+        )}
 
         <ErrorNote error={save.error ?? setActive.error} />
       </div>

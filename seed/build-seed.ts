@@ -21,7 +21,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['auto_schedule_configs', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -115,6 +115,28 @@ for (const s of stores) {
     team.push(addPerson({ first, last, role, access: role === 'manager' ? 'manager' : 'crew', storeId: s.id, wage: wage + ((s.id * 7 + i * 13) % 4) * 25, hire, pin: String(1001 + i) }, { lastRaise, lastReview }))
   })
   storeTeams.set(s.id, team)
+  // SAMPLE availability and preferences, so auto-schedule has something to work with.
+  const POS: Position[] = ['window', 'hot_bar', 'middle', 'line_buster', 'floater']
+  team.forEach((p, i) => {
+    if (p.role === 'manager') return
+    if (i % 5 !== 4) {
+      const offDays = [(i + s.id) % 6, ...(p.role === 'trainee' ? [(i + s.id + 2) % 6] : [])]
+      const weekHours = p.role === 'trainee' ? 24 : p.role === 'barista' || p.role === 'animal' ? 30 : 36
+      const late = i % 3 === 0 // some people can't open
+      const availability = {
+        weekMinutes: weekHours * 60,
+        days: [0, 1, 2, 3, 4, 5].map((d) => ({ on: !offDays.includes(d), from: late ? 10 * 60 : 5 * 60, to: 22 * 60 + 30, maxMinutes: 9 * 60 })),
+      }
+      sql.push(`UPDATE users SET availability = ${q(JSON.stringify(availability))} WHERE id = ${p.id};`)
+    }
+    if (i % 4 !== 3) {
+      const positions = Object.fromEntries(POS.map((x) => [x, 'ok']))
+      positions[POS[(i + s.id) % 5]] = 'like'
+      if (i % 2 === 0) positions[POS[(i + s.id + 2) % 5]] = 'avoid'
+      const preferences = { positions, time: i % 3 === 0 ? 'pm' : i % 3 === 1 ? 'am' : 'any', updatedAt: now - (i + 3) * 86_400_000, updatedBy: null }
+      sql.push(`UPDATE users SET preferences = ${q(JSON.stringify(preferences))} WHERE id = ${p.id};`)
+    }
+  })
 }
 
 // ---- Schedules: this week published, next week as a draft ----

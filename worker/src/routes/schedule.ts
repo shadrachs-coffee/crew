@@ -5,6 +5,7 @@ import { audit, body, displayName, fail, intParam, loadSettings, requireManager,
 import { notify } from '../lib/sms'
 import { addDays, fmtWeek, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { lastSchedulableDate, validateShift, type Segment } from '../../../shared/rules'
+import { loadAutoConfig } from './autoschedule'
 
 type Store = typeof schema.stores.$inferSelect
 type ShiftRow = typeof schema.shifts.$inferSelect
@@ -21,6 +22,7 @@ export function shiftOut(s: ShiftRow, tz: string) {
     endsAt: s.endsAt,
     segments: s.segments,
     note: s.note,
+    source: s.source,
   }
 }
 
@@ -29,14 +31,14 @@ function weekParam(w: string | undefined): string {
   return mondayOf(w)
 }
 
-async function markEdited(db: DB, storeId: number, date: string) {
+export async function markEdited(db: DB, storeId: number, date: string) {
   const ws = mondayOf(date)
   const wk = await db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, ws)) })
   if (wk?.status === 'published' && !wk.editedSincePublish)
     await db.update(schema.weeks).set({ editedSincePublish: true }).where(and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, ws)))
 }
 
-async function checkShift(db: DB, store: Store, input: { userId: number; date: string; startMin: number; endMin: number; segments: Segment[] }, ignoreShiftId?: number) {
+export async function checkShift(db: DB, store: Store, input: { userId: number; date: string; startMin: number; endMin: number; segments: Segment[] }, ignoreShiftId?: number) {
   const settings = await loadSettings(db)
   const person = await db.query.users.findFirst({ where: eq(schema.users.id, input.userId) })
   if (!person || !person.active || person.storeId !== store.id) fail(422, 'That person isn’t on this store’s team.')
@@ -79,17 +81,21 @@ scheduleRoutes.get('/', async (c) => {
   const store = await storeById(db, storeId)
   const week = weekParam(c.req.query('week'))
   const days = weekDays(week)
-  const [wk, shifts, people, timeOff, settings] = await Promise.all([
+  const [wk, nearby, people, timeOff, settings, auto] = await Promise.all([
     db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, week)) }),
-    db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, days[0]), lte(schema.shifts.date, days[5]))).orderBy(asc(schema.shifts.startsAt)),
+    // This week plus the weeks around it (for auto-schedule rule warnings: streaks, Saturdays in a row).
+    db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, addDays(week, -14)), lte(schema.shifts.date, addDays(week, 19)))).orderBy(asc(schema.shifts.startsAt)),
     db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true))),
     db
       .select()
       .from(schema.timeOff)
       .where(and(eq(schema.timeOff.storeId, storeId), inArray(schema.timeOff.status, ['approved', 'pending']), lte(schema.timeOff.startDate, days[5]), gte(schema.timeOff.endDate, days[0]))),
     loadSettings(db),
+    loadAutoConfig(db, storeId),
   ])
   const today = todayIn(store.timezone)
+  const shifts = nearby.filter((s) => s.date >= days[0] && s.date <= days[5])
+  const context = nearby.filter((s) => s.date < days[0] || s.date > days[5]).map((s) => shiftOut(s, store.timezone))
   return c.json({
     store,
     week,
@@ -102,8 +108,10 @@ scheduleRoutes.get('/', async (c) => {
     lastWeek: lastSchedulableDate(today, settings.scheduling.weeksAhead),
     overtimeMinutes: settings.scheduling.weeklyOvertimeMinutes,
     maxShiftMinutes: settings.scheduling.maxShiftMinutes,
-    people: people.map((p) => ({ id: p.id, name: displayName(p), firstName: p.firstName, role: p.role })),
+    people: people.map((p) => ({ id: p.id, name: displayName(p), firstName: p.firstName, role: p.role, availability: p.availability ?? null, preferences: p.preferences ?? null })),
     shifts: shifts.map((s) => shiftOut(s, store.timezone)),
+    context: context.map(({ userId, date, startMin, endMin, segments }) => ({ userId, date, startMin, endMin, segments })),
+    auto,
     timeOff: timeOff.map((t) => ({ id: t.id, userId: t.userId, startDate: t.startDate, endDate: t.endDate, status: t.status, type: t.type })),
   })
 })

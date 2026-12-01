@@ -19,6 +19,7 @@ import {
   type DB,
 } from '../lib/core'
 import { notify } from '../lib/sms'
+import { validateAvailability, validatePreferences } from '../../../shared/autoschedule'
 import { ACCESS, ROLES, type Role } from '../../../shared/constants'
 import { isValidDate, normalizePhone, todayIn } from '../../../shared/dates'
 import {
@@ -51,6 +52,8 @@ export function publicPerson(u: UserRow, viewer: CurrentUser, today: string, set
     wageCents: wages ? u.wageCents : null,
     hasPin: !!u.pinHash,
     active: u.active,
+    availability: u.availability ?? null,
+    preferences: u.preferences ?? null,
     ...(wages ? growthSchedule(u, settings, today) : {}),
   }
 }
@@ -240,6 +243,35 @@ teamRoutes.patch('/:id', async (c) => {
 })
 
 /** Set or reset an employee's clock-in PIN. Omit `pin` to generate one. */
+/** Days and hours someone can work, and the weekly hours they want (used by auto-schedule). */
+teamRoutes.put('/:id/availability', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await getPerson(db, intParam(c.req.param('id')))
+  requireCanManagePerson(user, u)
+  const b = await body<{ availability: unknown }>(c)
+  const { value, errors } = validateAvailability(b.availability)
+  if (errors.length) return c.json({ error: errors[0], errors }, 422)
+  await db.batch([
+    db.update(schema.users).set({ availability: value }).where(eq(schema.users.id, u.id)),
+    db.insert(schema.auditLog).values(auditRow(user, { action: 'update', entity: 'availability', entityId: u.id, storeId: u.storeId, before: u.availability ?? null, after: value })),
+  ])
+  return c.json({ availability: value })
+})
+
+teamRoutes.put('/:id/preferences', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await getPerson(db, intParam(c.req.param('id')))
+  requireCanManagePerson(user, u)
+  const b = await body<{ preferences: unknown }>(c)
+  const { value, errors } = validatePreferences(b.preferences)
+  if (errors.length) return c.json({ error: errors[0], errors }, 422)
+  const prefs = value && { ...value, updatedAt: Date.now(), updatedBy: displayName(user) }
+  await db.update(schema.users).set({ preferences: prefs }).where(eq(schema.users.id, u.id))
+  return c.json({ preferences: prefs })
+})
+
 teamRoutes.post('/:id/pin', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
