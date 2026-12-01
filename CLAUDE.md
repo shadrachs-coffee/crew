@@ -1,0 +1,185 @@
+# Crew
+
+Crew is Shadrach's Coffee's internal app for scheduling, time clock, time off, and employee growth (reviews, raises, report cards). It replaces When I Work across all 15 stores and adds features When I Work doesn't have.
+
+This is a **fresh build**. An earlier HTML prototype existed (see `STATUS.md` for its feature list). Use `STATUS.md` and the prototype in `reference/` as descriptions of *what the product should do*, not as code to copy. Where this file and `STATUS.md` disagree, this file wins.
+
+- **Owner / product lead:** Robby Myers (designer, also an Admin user)
+- **URL:** `crew.shadrachscoffee.com`
+- **Design:** follow `documents/DESIGN-SYSTEM.md` for every visual decision (colors, type, spacing, components). Don't invent styles that aren't in it; if something is missing, ask.
+- **Logos:** `img/` (`CircleS-LightMode.svg`, `CircleS-DarkMode.svg`, `FuelSoul.svg`)
+- **Stores:** `docs/stores.md` (seed data for all 15 locations)
+- **Prototype:** `reference/Crew Scheduler.html` is the earlier single-file prototype (sample data, saves only to the browser). Open it to see how screens and flows were meant to work: schedule builder, hybrid shifts, time-off approval, raise approvals, report cards. Use it for **behavior and layout ideas only**. Don't copy its code, data structures, or styling; the design system replaces its look, and it has no time clock.
+
+---
+
+## Tech stack
+
+Everything runs on **Cloudflare**.
+
+- **App:** one Cloudflare Worker serving the API and the frontend (Workers static assets)
+- **API:** TypeScript + Hono
+- **Database:** Cloudflare D1 (SQLite) with Drizzle ORM; schema changes only through migrations
+- **Frontend:** React + Vite + TypeScript + Tailwind CSS 4 (as the design system assumes), mobile-first; must also work on a store tablet and a manager's laptop
+- **Sign-in:** phone number + one-time text code (Twilio Verify or similar). Sessions in a secure, HTTP-only cookie.
+- **Files (CSV uploads/exports):** R2 if storage is needed
+- **Tests:** Vitest; test business rules (scheduling limits, punch math, permissions) thoroughly
+- **Local dev:** `wrangler dev` with a local D1 database and seed data
+
+Version 1 is a **web app**. No native app.
+
+If a choice here turns out to be a poor fit, explain why and propose an alternative before switching.
+
+### Conventions
+- Never edit a migration that has already been applied; add a new one.
+- Store all timestamps in UTC; show them in the store's time zone. All stores are currently `America/Chicago`, but keep `timezone` as a column on `stores`.
+- Money is stored as integer cents. Hours are stored as minutes.
+- Every change to wages, roles, punches, approvals, or permissions writes an **audit log** row (who, what, before, after, when).
+- Check permissions on the server for every request. Hiding a button is not security.
+- Never put secrets (Twilio keys, etc.) in the repo. Use Wrangler secrets.
+
+---
+
+## Who uses it
+
+### Access levels
+| Access | Who | Sees |
+|---|---|---|
+| **Admin** | Robby Myers, Corey Smith, Dustin Laster, Larry Billing, Nathan Maddox, Caroline Hockle | Everything, all stores |
+| **Regional Manager** | Assigned per store (see `docs/stores.md`) | Only their assigned stores |
+| **Store Manager** | The person with the Manager role at a store | Only their store |
+| **Crew** | Everyone else | Their own schedule, time off, and punches |
+
+### Employee roles (job titles)
+In order of seniority:
+1. **Trainee**
+2. **Barista**
+3. **Animal**: a barista in transition to Shift Leader, showing leadership and enthusiasm
+4. **Shift Leader**
+5. **Assistant Manager**
+6. **Manager**
+
+Role (job title) and access level are separate fields. For example, an Admin may not have a store role.
+
+### Positions (what someone works during a shift)
+**Window, Hot Bar, Middle, Line Buster, Floater.** Same at every store. Each has its own color from the design system.
+
+---
+
+## Features
+
+### 1. Sign-in
+- Phone number → text code → signed in.
+- Only phone numbers already added by a manager or admin can sign in. No self-signup.
+
+### 2. Time clock (store tablet)
+- One shared tablet per store, running Crew in a locked "kiosk" view.
+- A manager or admin registers a tablet to a store once. After that it shows only the clock-in screen for that store.
+- Employees enter a **personal PIN** to: clock in, start break, end break, clock out.
+- The screen confirms who punched and what action they took (e.g., "Clocked in, Jordan, 5:58 AM").
+- PINs must be unique within a store. Managers can reset an employee's PIN.
+- **Breaks** are tracked as punches and can be **paid or unpaid** (rules TBD, see Open questions).
+- Missed punches (forgot to clock out, etc.) show up for the manager to fix. Every edit needs a reason and is audit-logged.
+- Timesheets: per person, per week, with scheduled vs. actual hours.
+
+### 3. Scheduling
+- **Monday–Saturday only.** All stores are closed Sundays. Sundays don't appear anywhere.
+- Build up to **13 weeks ahead**.
+- Every shift has a position. **Hybrid shifts** split one shift across several positions in sequence (e.g., 3 hrs Window, then 5 hrs Hot Bar).
+- Weeks are **draft** or **published**. Show "edited since publishing" after changes.
+- Copy last week; clear a week; filter by role.
+- Daily coverage count per position; flag positions with nobody on them.
+- Weekly hours per person; warn over 40 hours.
+- Hard rules: no overlapping shifts, no shifts on approved time off, 12-hour max per shift.
+- Shifts may start before opening and end after closing (prep and cleanup). Exact limits TBD.
+
+### 4. Time off
+- Request types: **paid** and **unpaid**.
+- Employees request; the **store manager** approves or denies.
+- Managers can enter a request for an employee.
+- When approving a request that overlaps shifts, the manager chooses **Approve & remove shifts** or **Approve, keep shifts**.
+- Show schedule conflicts on each request.
+
+### 5. Team, reviews, raises, follow-ups
+- Team list: hire date, role, wage, next review, next raise.
+- Default timing (configurable, not hard-coded):
+  - Trainees: review and raise-eligible at 90 days
+  - Everyone else: review every 180 days, raise-eligible every 365 days
+  - Show as "due" 14 days ahead
+- Follow-ups: employee, note, due date, done.
+- **Wages are visible to Store Managers (their store), Regional Managers (their stores), and Admins only.**
+
+### 6. Raise & promotion approvals
+- Store Managers **cannot** change wages or roles directly. They submit a **recommendation**: new role and/or new wage, plus a required note.
+- It goes to that store's Regional Manager, who can adjust, approve, or deny (denial requires a note).
+- The review screen shows the change, % increase, manager's note, and the employee's report card.
+- Approval updates wage, role, and last-raise date.
+- Managers can't recommend themselves or another Manager. Those go to the Regional Manager.
+- Changes made by a Regional Manager go to an Admin for approval (to confirm, see Open questions).
+
+### 7. Touchpoint POS import
+- Regional Managers and Admins upload a CSV (or paste rows) of sales data by hour and employee.
+- Match column names loosely: Business Date, Hour, Employee / Employee ID, Net Sales, Transactions; optional Store, Station/Position, Avg Service Time.
+- Show a preview before importing: column mapping, row counts, unmatched employees, skipped Sunday rows.
+- Fill a missing position from the schedule. Reject rows for stores the user doesn't oversee. Re-importing the same hours replaces old data.
+- The real export format is unknown; build the column mapping so it's easy to adjust.
+
+### 8. Report cards & insights (managers and above only)
+- Letter grade (A–F) per position worked, compared with that store's average for the position.
+- Scoring (placeholder, make configurable): orders/hour 40%, sales/hour 30%, service time 30%; 75 = store average.
+- Strengths, areas to improve with coaching suggestions, best-fit positions.
+- Top 3 per position; suggested strongest crew for busy periods.
+- Most and least efficient shifts (sales per labor hour by Open / Mid / Close).
+- Heat map: sales per labor hour by day and hour.
+- **Employees do not see report cards in v1.** This may change later; keep it a permission setting rather than a hard rule.
+
+### 9. Regional overview
+- Per store: sales, sales per labor hour, labor cost %, average ticket, service time, labor hours, open manager items.
+- Store comparison and top performers across assigned stores.
+
+### 10. Notifications (text)
+- Schedule published, time-off decision, new raise request for a regional, missed punch for a manager.
+
+### 11. Payroll export
+- Export approved hours per pay period. The payroll provider and format are TBD. Build the export so the format can be added later without reworking timesheets.
+
+---
+
+## Build phases
+
+Build in this order. Each phase should be usable on its own.
+
+**Phase 1: Foundation**
+Project setup, D1 schema and migrations, seed data (stores from `docs/stores.md`, sample people), phone sign-in, access levels and permission checks, audit log, team list.
+
+**Phase 2: Replace When I Work** *(the goal for launch)*
+Scheduling, time clock tablet, timesheets and punch fixes, time off, employee mobile view (my schedule, my time off, request time off), text notifications, payroll export, When I Work data import.
+
+**Phase 3: Growth**
+Reviews, raise-eligibility tracking, follow-ups, raise & promotion approvals.
+
+**Phase 4: Performance**
+Touchpoint import, report cards, insights, regional overview.
+
+**Later ideas (don't build yet):** auto-suggested schedules from report cards and heat map; labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
+
+---
+
+## Open questions
+
+Don't guess on these. Build so they're easy to fill in, and ask Robby when one blocks you.
+
+1. **Break rules:** lengths, paid vs. unpaid, when required. (Stores are in AR, TN, MS.)
+2. **Employees under 18:** whether there are any, and the hour limits that apply.
+3. **Paid time off policy:** who earns it, how much, carryover; whether payroll already tracks balances.
+4. **Overtime:** confirm over 40 hours/week; whether to warn before someone reaches it.
+5. **Payroll provider, pay period, and export format.**
+6. **Regional assignments** for each store.
+7. **Admin approval:** do Regional Managers' wage/role changes need Admin approval?
+8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?
+9. **Shift limits around opening hours:** how early before opening and how late after closing.
+10. **When I Work export:** what can be exported and in what format.
+11. **Touchpoint export:** need a real sample file.
+12. **Report card weights and review/raise timing:** placeholders above.
+13. **Launch date / When I Work renewal date.**
+14. **Position colors:** the design system doesn't define colors for Window, Hot Bar, Middle, Line Buster, Floater yet. Look at the prototype's position colors (`p-win`, `p-hot`, `p-mid`, `p-lb`, `p-fl` classes) as a starting point, propose a set that fits the design system, and get Robby's OK. Short labels from the prototype: WIN, HOT, MID, LB, FLT.
