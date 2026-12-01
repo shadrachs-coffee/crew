@@ -1,0 +1,430 @@
+import { Hono } from 'hono'
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
+import * as schema from '../db/schema'
+import {
+  allStores,
+  audit,
+  auditRow,
+  body,
+  displayName,
+  fail,
+  hashPin,
+  intParam,
+  loadSettings,
+  myManagedStoreIds,
+  requireManager,
+  usersByIds,
+  type AppEnv,
+  type CurrentUser,
+  type DB,
+} from '../lib/core'
+import { notify } from '../lib/sms'
+import { ACCESS, ROLES, type Role } from '../../../shared/constants'
+import { isValidDate, normalizePhone, todayIn } from '../../../shared/dates'
+import {
+  canDecideRaise,
+  canEditPayAndRole,
+  canManageStore,
+  canOverseeStore,
+  canRecommendRaise,
+  canSeeWages,
+  growthSchedule,
+  isValidPin,
+} from '../../../shared/rules'
+
+type UserRow = typeof schema.users.$inferSelect
+
+export function publicPerson(u: UserRow, viewer: CurrentUser, today: string, settings: Awaited<ReturnType<typeof loadSettings>>) {
+  const wages = u.storeId != null ? canSeeWages(viewer, u.storeId) : viewer.access === 'admin'
+  return {
+    id: u.id,
+    firstName: u.firstName,
+    lastName: u.lastName,
+    name: displayName(u),
+    phone: u.phone,
+    access: u.access,
+    role: u.role,
+    storeId: u.storeId,
+    hireDate: u.hireDate,
+    lastReviewDate: u.lastReviewDate,
+    lastRaiseDate: wages ? u.lastRaiseDate : null,
+    wageCents: wages ? u.wageCents : null,
+    hasPin: !!u.pinHash,
+    active: u.active,
+    ...(wages ? growthSchedule(u, settings, today) : {}),
+  }
+}
+
+async function getPerson(db: DB, id: number) {
+  const u = await db.query.users.findFirst({ where: eq(schema.users.id, id) })
+  if (!u) fail(404, 'Person not found.')
+  return u
+}
+
+function requireCanManagePerson(viewer: CurrentUser, u: UserRow) {
+  if (viewer.access === 'admin') return
+  if (u.storeId == null || !canManageStore(viewer, u.storeId)) fail(403, "You don't have access to that person.")
+}
+
+export const teamRoutes = new Hono<AppEnv>()
+
+teamRoutes.get('/', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const storeId = c.req.query('storeId')
+  const includeInactive = c.req.query('inactive') === '1'
+  const settings = await loadSettings(db)
+  const today = todayIn('America/Chicago')
+  let rows: UserRow[]
+  if (storeId === 'admins') {
+    if (user.access !== 'admin') fail(403, 'Admins only.')
+    rows = await db.select().from(schema.users).where(inArray(schema.users.access, ['admin', 'regional'])).orderBy(asc(schema.users.firstName))
+  } else {
+    const sid = intParam(storeId, 'store')
+    requireManager(user, sid)
+    rows = await db
+      .select()
+      .from(schema.users)
+      .where(includeInactive ? eq(schema.users.storeId, sid) : and(eq(schema.users.storeId, sid), eq(schema.users.active, true)))
+      .orderBy(asc(schema.users.firstName))
+  }
+  const regional = await db.select().from(schema.regionalStores)
+  return c.json(
+    rows
+      .sort((a, b) => ROLES.indexOf(b.role ?? 'trainee') - ROLES.indexOf(a.role ?? 'trainee') || a.firstName.localeCompare(b.firstName))
+      .map((u) => ({ ...publicPerson(u, user, today, settings), regionalStoreIds: regional.filter((r) => r.userId === u.id).map((r) => r.storeId) })),
+  )
+})
+
+teamRoutes.post('/', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ firstName: string; lastName: string; phone: string; role: Role; storeId: number; wageCents?: number; hireDate?: string; access?: string }>(c)
+  const phone = normalizePhone(String(b.phone ?? ''))
+  if (!b.firstName?.trim() || !b.lastName?.trim()) fail(422, 'Enter a first and last name.')
+  if (!phone) fail(422, 'Enter a 10-digit phone number.')
+  const access = (b.access ?? 'crew') as UserRow['access']
+  if (!ACCESS.includes(access)) fail(422, 'Unknown access level.')
+  if (access !== 'crew' && access !== 'manager' && user.access !== 'admin') fail(403, 'Only admins can add admins and regional managers.')
+  const storeId = access === 'admin' || access === 'regional' ? null : intParam(String(b.storeId), 'store')
+  if (storeId != null) requireManager(user, storeId)
+  const role = b.role ?? null
+  if (role != null && !ROLES.includes(role)) fail(422, 'Unknown role.')
+  // Store managers can add new hires but not other managers.
+  if (user.access === 'manager' && (access !== 'crew' || role === 'manager' || role === 'assistant_manager'))
+    fail(403, 'Your regional manager adds managers and assistant managers.')
+  if (b.hireDate && !isValidDate(b.hireDate)) fail(422, 'Invalid hire date.')
+  if (b.wageCents != null && (!Number.isInteger(b.wageCents) || b.wageCents < 0 || b.wageCents > 10_000)) fail(422, 'Enter a valid wage.')
+  const existing = await db.query.users.findFirst({ where: eq(schema.users.phone, phone) })
+  if (existing) fail(409, `That phone number already belongs to ${displayName(existing)}.`)
+
+  const [created] = await db
+    .insert(schema.users)
+    .values({
+      firstName: b.firstName.trim(),
+      lastName: b.lastName.trim(),
+      phone,
+      access,
+      role,
+      storeId,
+      wageCents: b.wageCents ?? null,
+      hireDate: b.hireDate ?? todayIn('America/Chicago'),
+      createdAt: Date.now(),
+    })
+    .returning()
+  await audit(db, user, { action: 'create', entity: 'user', entityId: created.id, storeId, after: { ...created, pinHash: undefined } })
+  return c.json({ id: created.id })
+})
+
+teamRoutes.patch('/:id', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await getPerson(db, intParam(c.req.param('id')))
+  requireCanManagePerson(user, u)
+  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string }>>(c)
+  const settings = await loadSettings(db)
+  const patch: Partial<UserRow> = {}
+  if (b.firstName !== undefined) patch.firstName = String(b.firstName).trim() || fail(422, 'First name is required.')
+  if (b.lastName !== undefined) patch.lastName = String(b.lastName).trim() || fail(422, 'Last name is required.')
+  if (b.phone !== undefined) {
+    const p = normalizePhone(String(b.phone))
+    if (!p) fail(422, 'Enter a 10-digit phone number.')
+    const other = await db.query.users.findFirst({ where: eq(schema.users.phone, p) })
+    if (other && other.id !== u.id) fail(409, `That phone number already belongs to ${displayName(other)}.`)
+    patch.phone = p
+  }
+  if (b.hireDate !== undefined) {
+    if (!isValidDate(b.hireDate)) fail(422, 'Invalid hire date.')
+    patch.hireDate = b.hireDate
+  }
+  if (b.active !== undefined) {
+    if (u.id === user.id) fail(422, "You can't deactivate yourself.")
+    patch.active = !!b.active
+  }
+
+  const payChange = b.role !== undefined && b.role !== u.role || b.wageCents !== undefined && b.wageCents !== u.wageCents
+  if (payChange) {
+    const sid = u.storeId
+    if (!(user.access === 'admin' || (sid != null && canEditPayAndRole(user, sid))))
+      fail(403, 'Store managers recommend raises and promotions instead of changing them directly.')
+    if (b.role != null && !ROLES.includes(b.role)) fail(422, 'Unknown role.')
+    if (b.wageCents != null && (!Number.isInteger(b.wageCents) || b.wageCents < 0 || b.wageCents > 10_000)) fail(422, 'Enter a valid wage.')
+    if (user.access === 'regional' && settings.approvals.regionalChangesNeedAdmin) {
+      // Open question 7: when on, a regional's direct change becomes a request for an admin.
+      const [req] = await db
+        .insert(schema.raiseRequests)
+        .values({
+          userId: u.id,
+          storeId: sid!,
+          requestedBy: user.id,
+          fromRole: u.role,
+          toRole: b.role !== undefined ? b.role : u.role,
+          fromWageCents: u.wageCents,
+          toWageCents: b.wageCents !== undefined ? b.wageCents : u.wageCents,
+          note: b.reason?.trim() || 'Change by regional manager',
+          status: 'awaiting_admin',
+          createdAt: Date.now(),
+        })
+        .returning()
+      await audit(db, user, { action: 'request', entity: 'raise_request', entityId: req.id, storeId: sid, after: req })
+    } else {
+      if (b.role !== undefined) patch.role = b.role
+      if (b.wageCents !== undefined && b.wageCents !== u.wageCents) {
+        patch.wageCents = b.wageCents
+        patch.lastRaiseDate = todayIn('America/Chicago')
+      }
+    }
+  }
+  if (b.access !== undefined && b.access !== u.access) {
+    if (user.access !== 'admin') fail(403, 'Only admins change access levels.')
+    if (!ACCESS.includes(b.access)) fail(422, 'Unknown access level.')
+    if (u.id === user.id) fail(422, "You can't change your own access.")
+    patch.access = b.access
+  }
+  if (b.storeId !== undefined && b.storeId !== u.storeId) {
+    if (b.storeId != null) {
+      // Moving someone needs access to both stores.
+      requireManager(user, b.storeId)
+      if (user.access === 'manager') fail(403, 'Your regional manager moves people between stores.')
+    }
+    patch.storeId = b.storeId
+    patch.pinHash = null // PINs are unique per store
+  }
+
+  if (payChange && user.access === 'regional' && settings.approvals.regionalChangesNeedAdmin && Object.keys(patch).length === 0)
+    return c.json({ ok: true, awaitingAdmin: true })
+  const ops: Promise<unknown>[] = []
+  if (Object.keys(patch).length) {
+    await db.update(schema.users).set(patch).where(eq(schema.users.id, u.id))
+    const before: Record<string, unknown> = {}
+    const after: Record<string, unknown> = {}
+    for (const k of Object.keys(patch) as (keyof UserRow)[]) {
+      if (k === 'pinHash') continue
+      before[k] = u[k]
+      after[k] = patch[k]
+    }
+    ops.push(audit(db, user, { action: 'update', entity: 'user', entityId: u.id, storeId: u.storeId, before, after, reason: b.reason ?? null }))
+  }
+  if (b.regionalStoreIds !== undefined) {
+    if (user.access !== 'admin') fail(403, 'Only admins assign regional stores.')
+    const before = (await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.userId, u.id))).map((r) => r.storeId)
+    const ids = [...new Set(b.regionalStoreIds.map(Number))]
+    await db.batch([
+      db.delete(schema.regionalStores).where(eq(schema.regionalStores.userId, u.id)),
+      ...ids.map((storeId) => db.insert(schema.regionalStores).values({ userId: u.id, storeId })),
+      db.insert(schema.auditLog).values(auditRow(user, { action: 'update', entity: 'regional_stores', entityId: u.id, before, after: ids })),
+    ] as never)
+  }
+  await Promise.all(ops)
+  return c.json({ ok: true })
+})
+
+/** Set or reset an employee's clock-in PIN. Omit `pin` to generate one. */
+teamRoutes.post('/:id/pin', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await getPerson(db, intParam(c.req.param('id')))
+  requireCanManagePerson(user, u)
+  if (u.storeId == null) fail(422, 'Only people with a home store clock in.')
+  const b = await body<{ pin?: string }>(c).catch(() => ({}) as { pin?: string })
+  let pin = b.pin
+  if (pin != null && !isValidPin(pin)) fail(422, 'PINs are 4 to 6 digits.')
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const candidate = pin ?? String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000))
+    const hash = await hashPin(c.env, u.storeId, candidate)
+    const taken = await db.query.users.findFirst({ where: and(eq(schema.users.storeId, u.storeId), eq(schema.users.pinHash, hash)) })
+    if (taken && taken.id !== u.id) {
+      if (pin) fail(409, 'Someone at this store already uses that PIN. Pick another.')
+      continue
+    }
+    await db.update(schema.users).set({ pinHash: hash }).where(eq(schema.users.id, u.id))
+    await audit(db, user, { action: 'reset_pin', entity: 'user', entityId: u.id, storeId: u.storeId })
+    return c.json({ pin: candidate })
+  }
+  fail(409, 'Could not find a free PIN. Try entering one.')
+})
+
+teamRoutes.post('/:id/review', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await getPerson(db, intParam(c.req.param('id')))
+  requireCanManagePerson(user, u)
+  const b = await body<{ date?: string }>(c)
+  const date = b.date ?? todayIn('America/Chicago')
+  if (!isValidDate(date)) fail(422, 'Invalid date.')
+  await db.update(schema.users).set({ lastReviewDate: date }).where(eq(schema.users.id, u.id))
+  await audit(db, user, { action: 'review_done', entity: 'user', entityId: u.id, storeId: u.storeId, before: { lastReviewDate: u.lastReviewDate }, after: { lastReviewDate: date } })
+  return c.json({ ok: true })
+})
+
+// ---------------------------------------------------------------------------
+// Follow-ups
+// ---------------------------------------------------------------------------
+
+export const followUpRoutes = new Hono<AppEnv>()
+
+followUpRoutes.get('/', async (c) => {
+  const db = c.get('db')
+  const sid = intParam(c.req.query('storeId'), 'store')
+  requireManager(c.get('user'), sid)
+  const rows = await db
+    .select({ f: schema.followUps, firstName: schema.users.firstName, lastName: schema.users.lastName })
+    .from(schema.followUps)
+    .innerJoin(schema.users, eq(schema.users.id, schema.followUps.userId))
+    .where(c.req.query('all') === '1' ? eq(schema.followUps.storeId, sid) : and(eq(schema.followUps.storeId, sid), isNull(schema.followUps.doneAt)))
+    .orderBy(asc(schema.followUps.dueDate))
+  return c.json(rows.map((r) => ({ ...r.f, name: `${r.firstName} ${r.lastName}` })))
+})
+
+followUpRoutes.post('/', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ userId: number; note: string; dueDate: string }>(c)
+  const u = await getPerson(db, intParam(String(b.userId), 'person'))
+  requireCanManagePerson(user, u)
+  if (!b.note?.trim()) fail(422, 'Add a note.')
+  if (!isValidDate(b.dueDate)) fail(422, 'Pick a due date.')
+  const [row] = await db
+    .insert(schema.followUps)
+    .values({ userId: u.id, storeId: u.storeId!, note: b.note.trim(), dueDate: b.dueDate, createdBy: user.id, createdAt: Date.now() })
+    .returning()
+  return c.json(row)
+})
+
+followUpRoutes.post('/:id/done', async (c) => {
+  const db = c.get('db')
+  const id = intParam(c.req.param('id'))
+  const f = await db.query.followUps.findFirst({ where: eq(schema.followUps.id, id) })
+  if (!f) fail(404, 'Not found.')
+  requireManager(c.get('user'), f.storeId)
+  await db.update(schema.followUps).set({ doneAt: Date.now() }).where(eq(schema.followUps.id, id))
+  return c.json({ ok: true })
+})
+
+// ---------------------------------------------------------------------------
+// Raise & promotion requests
+// ---------------------------------------------------------------------------
+
+export const raiseRoutes = new Hono<AppEnv>()
+
+raiseRoutes.get('/', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const storeIds = await myManagedStoreIds(db, user)
+  if (storeIds.length === 0) return c.json([])
+  const status = c.req.query('status')
+  const rows = await db
+    .select()
+    .from(schema.raiseRequests)
+    .where(inArray(schema.raiseRequests.storeId, storeIds))
+    .orderBy(desc(schema.raiseRequests.createdAt))
+    .limit(200)
+  const ids = [...new Set(rows.flatMap((r) => [r.userId, r.requestedBy, r.decidedBy ?? r.userId]))]
+  const people = new Map((await usersByIds(db, ids)).map((u) => [u.id, u]))
+  const stores = new Map((await allStores(db)).map((s) => [s.id, s.name]))
+  const settings = await loadSettings(db)
+  return c.json(
+    rows
+      .filter((r) => !status || r.status === status)
+      .map((r) => {
+        const p = people.get(r.userId)
+        return {
+          ...r,
+          name: p ? displayName(p) : '?',
+          storeName: stores.get(r.storeId),
+          hireDate: p?.hireDate,
+          requestedByName: people.get(r.requestedBy) ? displayName(people.get(r.requestedBy)!) : '?',
+          decidedByName: r.decidedBy && people.get(r.decidedBy) ? displayName(people.get(r.decidedBy)!) : null,
+          canDecide: canDecideRaise(user, r, settings),
+        }
+      }),
+  )
+})
+
+raiseRoutes.post('/', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ userId: number; toRole?: Role | null; toWageCents?: number | null; note: string }>(c)
+  const u = await getPerson(db, intParam(String(b.userId), 'person'))
+  const why = canRecommendRaise(user, u)
+  if (why) fail(403, why)
+  if (!b.note?.trim()) fail(422, 'A note explaining why is required.')
+  const toRole = b.toRole ?? u.role
+  const toWage = b.toWageCents ?? u.wageCents
+  if (toRole != null && !ROLES.includes(toRole)) fail(422, 'Unknown role.')
+  if (toWage != null && (!Number.isInteger(toWage) || toWage < 0 || toWage > 10_000)) fail(422, 'Enter a valid wage.')
+  if (toRole === u.role && toWage === u.wageCents) fail(422, 'Pick a new role, a new wage, or both.')
+  if (user.access === 'manager' && toRole === 'manager') fail(403, 'Promotions to Manager are handled by the regional manager.')
+  const pending = await db.query.raiseRequests.findFirst({ where: and(eq(schema.raiseRequests.userId, u.id), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin'])) })
+  if (pending) fail(409, 'There is already a pending request for this person.')
+  const [row] = await db
+    .insert(schema.raiseRequests)
+    .values({ userId: u.id, storeId: u.storeId!, requestedBy: user.id, fromRole: u.role, toRole, fromWageCents: u.wageCents, toWageCents: toWage, note: b.note.trim(), createdAt: Date.now() })
+    .returning()
+  await audit(db, user, { action: 'request', entity: 'raise_request', entityId: row.id, storeId: u.storeId, after: row })
+  const regionals = await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.storeId, u.storeId!))
+  c.executionCtx.waitUntil(notify(c.env, db, regionals.map((r) => r.userId), 'raise_request', `New raise/promotion request for ${displayName(u)}. Review it in Crew.`))
+  return c.json(row)
+})
+
+raiseRoutes.post('/:id/decide', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const id = intParam(c.req.param('id'))
+  const req = await db.query.raiseRequests.findFirst({ where: eq(schema.raiseRequests.id, id) })
+  if (!req) fail(404, 'Request not found.')
+  const settings = await loadSettings(db)
+  if (!canDecideRaise(user, req, settings)) fail(403, "You can't decide this request.")
+  const b = await body<{ approve: boolean; toRole?: Role | null; toWageCents?: number | null; note?: string }>(c)
+  const u = await getPerson(db, req.userId)
+  const now = Date.now()
+  if (!b.approve) {
+    if (!b.note?.trim()) fail(422, 'Add a note for the manager explaining the denial.')
+    await db.update(schema.raiseRequests).set({ status: 'denied', decidedBy: user.id, decidedAt: now, decisionNote: b.note.trim() }).where(eq(schema.raiseRequests.id, id))
+    await audit(db, user, { action: 'deny', entity: 'raise_request', entityId: id, storeId: req.storeId, before: { status: req.status }, after: { status: 'denied' }, reason: b.note })
+    return c.json({ ok: true })
+  }
+  const toRole = b.toRole !== undefined ? b.toRole : req.toRole
+  const toWage = b.toWageCents !== undefined ? b.toWageCents : req.toWageCents
+  if (toRole != null && !ROLES.includes(toRole as Role)) fail(422, 'Unknown role.')
+  if (toWage != null && (!Number.isInteger(toWage) || toWage < 0 || toWage > 10_000)) fail(422, 'Enter a valid wage.')
+  // A regional's adjusted approval may still need an admin.
+  const needsAdmin = user.access === 'regional' && settings.approvals.regionalChangesNeedAdmin && req.status === 'pending'
+  if (needsAdmin) {
+    await db.update(schema.raiseRequests).set({ status: 'awaiting_admin', toRole: toRole as Role | null, toWageCents: toWage, decisionNote: b.note?.trim() || null }).where(eq(schema.raiseRequests.id, id))
+    await audit(db, user, { action: 'approve_pending_admin', entity: 'raise_request', entityId: id, storeId: req.storeId, before: req, after: { toRole, toWageCents: toWage } })
+    return c.json({ ok: true, awaitingAdmin: true })
+  }
+  const today = todayIn('America/Chicago')
+  const userPatch: Partial<UserRow> = { role: toRole as Role | null, wageCents: toWage }
+  if (toWage !== u.wageCents) userPatch.lastRaiseDate = today
+  await db.batch([
+    db.update(schema.raiseRequests).set({ status: 'approved', decidedBy: user.id, decidedAt: now, toRole: toRole as Role | null, toWageCents: toWage, decisionNote: b.note?.trim() || null }).where(eq(schema.raiseRequests.id, id)),
+    db.update(schema.users).set(userPatch).where(eq(schema.users.id, u.id)),
+    db.insert(schema.auditLog).values(auditRow(user, { action: 'approve', entity: 'raise_request', entityId: id, storeId: req.storeId, before: { status: req.status }, after: { status: 'approved', toRole, toWageCents: toWage } })),
+    db.insert(schema.auditLog).values(auditRow(user, { action: 'update', entity: 'user', entityId: u.id, storeId: u.storeId, before: { role: u.role, wageCents: u.wageCents, lastRaiseDate: u.lastRaiseDate }, after: userPatch, reason: `Raise request #${id}` })),
+  ])
+  return c.json({ ok: true })
+})
+
+export { canOverseeStore }

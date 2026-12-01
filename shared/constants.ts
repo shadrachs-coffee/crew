@@ -1,0 +1,93 @@
+export const POSITIONS = ['window', 'hot_bar', 'middle', 'line_buster', 'floater'] as const
+export type Position = (typeof POSITIONS)[number]
+export const POSITION_LABEL: Record<Position, string> = {
+  window: 'Window',
+  hot_bar: 'Hot Bar',
+  middle: 'Middle',
+  line_buster: 'Line Buster',
+  floater: 'Floater',
+}
+export const POSITION_SHORT: Record<Position, string> = {
+  window: 'WIN',
+  hot_bar: 'HOT',
+  middle: 'MID',
+  line_buster: 'LB',
+  floater: 'FLT',
+}
+
+// In order of seniority.
+export const ROLES = ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager', 'manager'] as const
+export type Role = (typeof ROLES)[number]
+export const ROLE_LABEL: Record<Role, string> = {
+  trainee: 'Trainee',
+  barista: 'Barista',
+  animal: 'Animal',
+  shift_leader: 'Shift Leader',
+  assistant_manager: 'Assistant Manager',
+  manager: 'Manager',
+}
+
+export const ACCESS = ['admin', 'regional', 'manager', 'crew'] as const
+export type Access = (typeof ACCESS)[number]
+export const ACCESS_LABEL: Record<Access, string> = {
+  admin: 'Admin',
+  regional: 'Regional Manager',
+  manager: 'Store Manager',
+  crew: 'Crew',
+}
+
+export const PUNCH_TYPES = ['clock_in', 'break_start', 'break_end', 'clock_out'] as const
+export type PunchType = (typeof PUNCH_TYPES)[number]
+export const PUNCH_LABEL: Record<PunchType, string> = {
+  clock_in: 'Clocked in',
+  break_start: 'Started break',
+  break_end: 'Ended break',
+  clock_out: 'Clocked out',
+}
+
+export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+// Configurable rules. Values are placeholders from CLAUDE.md; open questions noted inline.
+export interface Settings {
+  reviews: {
+    traineeReviewDays: number
+    traineeRaiseDays: number
+    reviewDays: number
+    raiseDays: number
+    dueSoonDays: number
+  }
+  scheduling: {
+    weeksAhead: number
+    maxShiftMinutes: number
+    weeklyOvertimeMinutes: number // Open question 4
+    minutesBeforeOpen: number | null // Open question 9 (null = no limit yet)
+    minutesAfterClose: number | null
+  }
+  breaks: {
+    defaultPaid: boolean // Open question 1
+  }
+  timeclock: {
+    missedPunchAfterMinutes: number // an open punch older than this is flagged as missed
+  }
+  approvals: {
+    regionalChangesNeedAdmin: boolean // Open question 7
+  }
+  permissions: {
+    crewSeeReportCards: boolean
+  }
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  reviews: { traineeReviewDays: 90, traineeRaiseDays: 90, reviewDays: 180, raiseDays: 365, dueSoonDays: 14 },
+  scheduling: {
+    weeksAhead: 13,
+    maxShiftMinutes: 12 * 60,
+    weeklyOvertimeMinutes: 40 * 60,
+    minutesBeforeOpen: null,
+    minutesAfterClose: null,
+  },
+  breaks: { defaultPaid: false },
+  timeclock: { missedPunchAfterMinutes: 14 * 60 },
+  approvals: { regionalChangesNeedAdmin: false },
+  permissions: { crewSeeReportCards: false },
+}
