@@ -2,8 +2,8 @@
 
 Shadrach's Coffee's internal app for scheduling, the time clock, time off, and team growth. See `CLAUDE.md` for the product spec.
 
-**Live (demo data):** https://crew.robmyers.workers.dev
-**Store tablet:** https://crew.robmyers.workers.dev/kiosk
+**Live (demo data):** https://crew.robby-184.workers.dev
+**Store tablet:** https://crew.robby-184.workers.dev/kiosk
 
 ## What's built
 
@@ -47,6 +47,13 @@ npm run typecheck
 `.dev.vars` holds the local `PIN_PEPPER`. It's not committed.
 
 ## Deploy
+
+Crew runs in the Shadrach's Cloudflare account (robby@shadrachscoffee.com). Cloudflare Workers Builds deploys automatically on every push to `main`, with these build settings (Workers & Pages → crew → Settings → Build):
+
+- Build command: `npm run build`
+- Deploy command: `npx wrangler d1 migrations apply crew-db --remote && npx wrangler deploy`
+
+To deploy by hand instead:
 
 ```bash
 npm run db:migrate:remote

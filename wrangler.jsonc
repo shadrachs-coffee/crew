@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "crew",
   "main": "worker/src/index.ts",
+  "workers_dev": true,
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
@@ -12,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "crew-db",
-      "database_id": "43a076ac-722b-471f-aa60-b15630b451d1",
+      "database_id": "e27c1c55-8290-48d0-9547-d11f3434a0da",
       "migrations_dir": "migrations"
     }
   ],
