@@ -185,6 +185,14 @@ export const raiseRequests = sqliteTable('raise_requests', {
   createdAt: integer('created_at').notNull(),
 })
 
+// Auto-schedule rules per store (shape: AutoRules in shared/autoschedule.ts). No row = defaults.
+export const scheduleRules = sqliteTable('schedule_rules', {
+  storeId: integer('store_id').primaryKey().references(() => stores.id),
+  rules: text('rules', { mode: 'json' }).notNull(),
+  updatedBy: integer('updated_by').references(() => users.id),
+  updatedAt: integer('updated_at').notNull(),
+})
+
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value', { mode: 'json' }).notNull(),

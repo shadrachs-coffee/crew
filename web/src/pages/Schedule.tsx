@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import type { AutoRules } from '../../../shared/autoschedule'
 import { POSITION_LABEL, POSITION_SHORT, POSITIONS, ROLE_LABEL, ROLES, type Position, type Role } from '../../../shared/constants'
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
 import { coverage, shiftMinutes } from '../../../shared/rules'
@@ -13,11 +14,23 @@ export function SchedulePage() {
   const [week, setWeek] = useWeekParam()
   const [roleFilter, setRoleFilter] = useState<Role | ''>('')
   const [editing, setEditing] = useState<{ shift?: Shift; userId?: number; date?: string } | null>(null)
-  const [confirm, setConfirm] = useState<'clear' | 'publish' | null>(null)
+  const [confirm, setConfirm] = useState<'clear' | 'publish' | 'generate' | null>(null)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [showAllWarnings, setShowAllWarnings] = useState(false)
   const q = useApi<SchedulePayload>(store ? `/schedule?storeId=${store.id}&week=${week}` : null)
   const copy = useAction(() => api<{ copied: number; skipped: string[] }>('/schedule/copy', { body: { storeId: store!.id, week } }))
   const clear = useAction(() => api<{ removed: number }>('/schedule/clear', { body: { storeId: store!.id, week } }))
   const publish = useAction(() => api<{ notified: number }>('/schedule/publish', { body: { storeId: store!.id, week } }))
+  const generate = useAction(() => api<{ created: number; removed: number; days: string[]; unfilled: string[] }>('/schedule/generate', { body: { storeId: store!.id, week } }))
+
+  const runGenerate = () =>
+    generate.mutate(undefined, {
+      onSuccess: (r) => {
+        setConfirm(null)
+        toast(r.unfilled.length ? `Scheduled ${r.created} shifts. ${r.unfilled.length} left for you to fill.` : `Scheduled ${r.created} shifts.`)
+      },
+      onError: (e) => toast(e.message),
+    })
 
   const d = q.data
   const hours = useMemo(() => {
@@ -34,6 +47,8 @@ export function SchedulePage() {
     .filter((p) => !roleFilter || p.role === roleFilter)
     .sort((a, b) => ROLES.indexOf(b.role ?? 'trainee') - ROLES.indexOf(a.role ?? 'trainee') || a.name.localeCompare(b.name))
   const totalMinutes = d.shifts.reduce((a, s) => a + shiftMinutes(s), 0)
+  const fillDays = d.days.filter((day) => day > d.today && day <= d.lastWeek)
+  const replacing = d.shifts.filter((s) => fillDays.includes(s.date)).length
   const offOn = (userId: number, date: string) => d.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
 
   return (
@@ -49,6 +64,27 @@ export function SchedulePage() {
         }
         actions={<WeekPicker week={week} onChange={setWeek} ahead={13} />}
       />
+
+      <div className="mb-4 flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-[14px] font-medium">Auto-schedule</span>
+          <Button variant="primary" icon="calendar" disabled={fillDays.length === 0} loading={generate.isPending} onClick={() => (replacing ? setConfirm('generate') : runGenerate())}>
+            Generate this week
+          </Button>
+          <Button icon="settings" onClick={() => setRulesOpen(true)}>
+            Rules
+          </Button>
+        </div>
+        <p className="text-[12.5px] text-muted">{rulesSummary(d.rules)}</p>
+      </div>
+      {generate.data?.unfilled.length ? (
+        <div className="mb-4 rounded-xl border border-line bg-surface p-3 text-[12.5px] text-muted">
+          <div className="mb-1 font-medium text-ink">Left for you to fill</div>
+          {generate.data.unfilled.map((s) => (
+            <div key={s}>{s}</div>
+          ))}
+        </div>
+      ) : null}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Select aria-label="Filter by role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as Role | '')} className="w-44">
@@ -93,6 +129,25 @@ export function SchedulePage() {
         </div>
       ) : null}
       {!d.editable && <div className="mb-4 text-[12.5px] text-muted">This week can’t be edited (it’s in the past or more than 13 weeks out).</div>}
+
+      {d.warnings.length > 0 && (
+        <div className="mb-4 rounded-xl border border-line bg-surface p-3 text-[12.5px]">
+          <div className="mb-1 flex items-center gap-1.5 font-medium text-accent">
+            <Icon name="alert" className="h-3.5 w-3.5" />
+            {d.warnings.length === 1 ? '1 rule warning' : `${d.warnings.length} rule warnings`}
+          </div>
+          <div className="text-muted">
+            {(showAllWarnings ? d.warnings : d.warnings.slice(0, 4)).map((w) => (
+              <div key={w}>{w}</div>
+            ))}
+          </div>
+          {d.warnings.length > 4 && (
+            <Button size="sm" variant="ghost" className="mt-1.5" onClick={() => setShowAllWarnings(!showAllWarnings)}>
+              {showAllWarnings ? 'Show fewer' : `Show all ${d.warnings.length}`}
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="mb-3">
         <PositionLegend />
@@ -186,6 +241,26 @@ export function SchedulePage() {
       </div>
 
       {editing && <ShiftModal data={d} init={editing} onClose={() => setEditing(null)} />}
+      {rulesOpen && <RulesModal storeId={store.id} storeName={store.name} initial={d.rules} onClose={() => setRulesOpen(false)} />}
+
+      <Modal
+        open={confirm === 'generate'}
+        onClose={() => setConfirm(null)}
+        title="Replace this week’s shifts?"
+        footer={
+          <>
+            <Button onClick={() => setConfirm(null)}>Cancel</Button>
+            <Button variant="primary" loading={generate.isPending} onClick={runGenerate}>
+              Generate
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13.5px] text-muted">
+          This replaces the {replacing} shifts on {fillDays.length === 6 ? 'every day' : fillDays.map((x) => dowLabel(x)).join(', ')} with a new schedule built from your rules.
+          {fillDays.length < 6 && ' Today and earlier days stay as they are.'}
+        </p>
+      </Modal>
 
       <Modal
         open={confirm === 'clear'}
@@ -356,6 +431,125 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
           <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Training on Hot Bar" />
         </Field>
         <ErrorNote error={save.error ?? remove.error ?? (localError && total !== 0 ? localError : null)} />
+      </div>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Auto-schedule rules
+// ---------------------------------------------------------------------------
+
+function rulesSummary(r: AutoRules): string {
+  const parts = [`${r.crews.openers} openers, ${r.crews.closers} closers`]
+  if (r.sameDaysInRow.on) parts.push(`no ${r.sameDaysInRow.days} days in a row in one position`)
+  if (r.saturdaysInRow.on) parts.push('no 3 Saturdays in a row')
+  if (r.maxLeadersAtOnce.on) parts.push(`max ${r.maxLeadersAtOnce.count} managers/AMs at once`)
+  if (r.leadersRotate.on) parts.push('leaders rotate all positions')
+  if (r.leadersFloatFirst.on) parts.push('leaders float first')
+  if (r.morningRush.on) parts.push(`${r.morningRush.people} on for the morning rush`)
+  if (r.coverEveryPosition.on) parts.push('every position covered daily')
+  if (r.traineesNoOpenClose.on) parts.push('trainees don’t open/close')
+  if (r.leaveTraineesOff.on) parts.push('no trainees')
+  if (r.leadersOnly.on) parts.push('leaders only')
+  if (r.weeklyHours.on) parts.push(`≤ ${r.weeklyHours.hours} hours a week`)
+  return parts.join(' · ')
+}
+
+function Num({ value, onChange, min = 1, max = 99 }: { value: number; onChange: (n: number) => void; min?: number; max?: number }) {
+  return <Input type="number" inputMode="numeric" min={min} max={max} className="w-16 text-center" value={value} onChange={(e) => onChange(Number(e.target.value))} />
+}
+
+function RuleRow({ checked, onChange, children }: { checked?: boolean; onChange?: (v: boolean) => void; children: ReactNode }) {
+  if (checked === undefined || !onChange) return <div className="flex min-h-9.5 flex-wrap items-center gap-2 pl-6 text-[13.5px]">{children}</div>
+  return (
+    <label className="flex cursor-pointer items-start gap-2 text-[13.5px]">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-2.5 h-4 w-4 shrink-0 cursor-pointer rounded-[5px] accent-[var(--accent)]" />
+      <span className="flex min-h-9.5 flex-wrap items-center gap-2">{children}</span>
+    </label>
+  )
+}
+
+function RulesModal({ storeId, storeName, initial, onClose }: { storeId: number; storeName: string; initial: AutoRules; onClose: () => void }) {
+  const [r, setR] = useState<AutoRules>(() => structuredClone(initial))
+  const set = (patch: (x: AutoRules) => void) =>
+    setR((prev) => {
+      const next = structuredClone(prev)
+      patch(next)
+      return next
+    })
+  const save = useAction(() => api<AutoRules>('/schedule/rules', { method: 'PUT', body: { storeId, rules: r } }))
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={`Auto-schedule rules · ${storeName}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => (onClose(), toast('Rules saved.')) })}>
+            Save rules
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3.5">
+        <RuleRow>
+          Every day, schedule <Num value={r.crews.openers} max={10} onChange={(n) => set((x) => (x.crews.openers = n))} /> openers and{' '}
+          <Num value={r.crews.closers} max={10} onChange={(n) => set((x) => (x.crews.closers = n))} /> closers
+        </RuleRow>
+        <RuleRow checked={r.sameDaysInRow.on} onChange={(v) => set((x) => (x.sameDaysInRow.on = v))}>
+          Don’t allow <Num value={r.sameDaysInRow.days} min={2} max={6} onChange={(n) => set((x) => (x.sameDaysInRow.days = n))} /> or more days in a row in the same position
+        </RuleRow>
+        <RuleRow checked={r.saturdaysInRow.on} onChange={(v) => set((x) => (x.saturdaysInRow.on = v))}>
+          Don’t allow anyone to work 3 Saturdays in a row
+        </RuleRow>
+        <RuleRow checked={r.maxLeadersAtOnce.on} onChange={(v) => set((x) => (x.maxLeadersAtOnce.on = v))}>
+          No more than <Num value={r.maxLeadersAtOnce.count} max={10} onChange={(n) => set((x) => (x.maxLeadersAtOnce.count = n))} /> managers / assistant managers on at the same time
+        </RuleRow>
+        <RuleRow checked={r.leadersRotate.on} onChange={(v) => set((x) => (x.leadersRotate.on = v))}>
+          Managers & assistant managers work every position at least once a week
+        </RuleRow>
+        <RuleRow checked={r.leadersFloatFirst.on} onChange={(v) => set((x) => (x.leadersFloatFirst.on = v))}>
+          Give managers & assistant managers first pick of Floater shifts
+        </RuleRow>
+        <RuleRow checked={r.coverEveryPosition.on} onChange={(v) => set((x) => (x.coverEveryPosition.on = v))}>
+          Make sure every position has someone on it each day
+        </RuleRow>
+        <RuleRow checked={r.morningRush.on} onChange={(v) => set((x) => (x.morningRush.on = v))}>
+          Have at least <Num value={r.morningRush.people} max={30} onChange={(n) => set((x) => (x.morningRush.people = n))} /> people on the floor for the morning rush, from
+          <Input type="time" step={900} className="w-32" value={toTimeInput(r.morningRush.from)} onChange={(e) => set((x) => (x.morningRush.from = fromTimeInput(e.target.value)))} />
+          to
+          <Input type="time" step={900} className="w-32" value={toTimeInput(r.morningRush.to)} onChange={(e) => set((x) => (x.morningRush.to = fromTimeInput(e.target.value)))} />
+        </RuleRow>
+        <RuleRow checked={r.weeklyHours.on} onChange={(v) => set((x) => (x.weeklyHours.on = v))}>
+          Keep the week at or below <Num value={r.weeklyHours.hours} max={2000} onChange={(n) => set((x) => (x.weeklyHours.hours = n))} /> scheduled hours
+        </RuleRow>
+        <RuleRow checked={r.traineesNoOpenClose.on} onChange={(v) => set((x) => (x.traineesNoOpenClose.on = v))}>
+          Trainees can’t open or close
+        </RuleRow>
+        <RuleRow checked={r.leaveTraineesOff.on} onChange={(v) => set((x) => (x.leaveTraineesOff.on = v))}>
+          Leave trainees off the schedule
+        </RuleRow>
+        <RuleRow checked={r.leadersOnly.on} onChange={(v) => set((x) => (x.leadersOnly.on = v))}>
+          Schedule leaders only (Managers, Assistant Managers and Shift Leaders). Shifts they can’t cover are left for you to fill.
+        </RuleRow>
+
+        <div className="mt-1 flex flex-col gap-2 border-t border-line pt-3 text-[12.5px] text-muted">
+          <p>
+            Opening crews start 30 minutes before opening and closing crews stay 30 minutes after closing. Opening and closing crews are always scheduled first; extra shifts (morning rush,
+            uncovered positions) are added only while you’re under the hours limit.
+          </p>
+          <p>Managers and assistant managers who are short a position trade part of a shift with a crew member working it at the same time, so both become split (hybrid) shifts.</p>
+          <p>
+            Always applied: approved time off, one shift per person per day, the 40-hour cap, the 12-hour shift limit, and a Shift Leader or above on every opening and closing crew. People
+            who asked for a day off are only scheduled if nobody else can work. These rules also warn you when you edit shifts by hand.
+          </p>
+          <p>Coming later: a labor % target (needs Touchpoint sales data), and each person’s availability, favorite positions and requested hours.</p>
+        </div>
+        <ErrorNote error={save.error} />
       </div>
     </Modal>
   )

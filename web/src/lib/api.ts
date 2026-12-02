@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import type { Access, Position, PunchType, Role, Settings } from '../../../shared/constants'
+import type { AutoRules } from '../../../shared/autoschedule'
 
 export class ApiError extends Error {
   constructor(
@@ -81,6 +82,8 @@ export interface Shift {
 }
 
 export interface SchedulePayload {
+  rules: AutoRules
+  warnings: string[]
   store: Store
   week: string
   days: string[]

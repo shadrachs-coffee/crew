@@ -5,6 +5,8 @@ import { audit, body, displayName, fail, intParam, loadSettings, requireManager,
 import { notify } from '../lib/sms'
 import { addDays, fmtWeek, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { lastSchedulableDate, validateShift, type Segment } from '../../../shared/rules'
+import { checkWeek, generateWeek, normalizeRules, type AutoRules, type WeekContext } from '../../../shared/autoschedule'
+import type { Role, Settings } from '../../../shared/constants'
 
 type Store = typeof schema.stores.$inferSelect
 type ShiftRow = typeof schema.shifts.$inferSelect
@@ -70,6 +72,35 @@ function parseShiftBody(b: Record<string, unknown>) {
   return { userId: Number(b.userId), date: String(b.date), startMin: Number(b.startMin), endMin: Number(b.endMin), segments, note: typeof b.note === 'string' ? b.note.trim() || null : null }
 }
 
+async function loadRules(db: DB, storeId: number): Promise<AutoRules> {
+  const row = await db.query.scheduleRules.findFirst({ where: eq(schema.scheduleRules.storeId, storeId) })
+  return normalizeRules(row?.rules)
+}
+
+/** Everything the auto-schedule engine and the rule checker need for one store-week. */
+async function weekContext(db: DB, store: Store, week: string, settings: Settings): Promise<WeekContext> {
+  const days = weekDays(week)
+  const historyFrom = addDays(week, -21)
+  const [rules, people, timeOff, history] = await Promise.all([
+    loadRules(db, store.id),
+    db.select().from(schema.users).where(and(eq(schema.users.storeId, store.id), eq(schema.users.active, true))),
+    db
+      .select()
+      .from(schema.timeOff)
+      .where(and(eq(schema.timeOff.storeId, store.id), inArray(schema.timeOff.status, ['approved', 'pending']), lte(schema.timeOff.startDate, days[5]), gte(schema.timeOff.endDate, days[0]))),
+    db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, store.id), gte(schema.shifts.date, historyFrom), lte(schema.shifts.date, addDays(week, -1)))),
+  ])
+  return {
+    weekDays: days,
+    hours: store,
+    rules,
+    settings,
+    people: people.map((p) => ({ id: p.id, name: displayName(p), role: p.role as Role | null })),
+    timeOff: timeOff.map((t) => ({ userId: t.userId, startDate: t.startDate, endDate: t.endDate, status: t.status as 'approved' | 'pending' })),
+    history: history.map((h) => ({ userId: h.userId, date: h.date, segments: h.segments })),
+  }
+}
+
 export const scheduleRoutes = new Hono<AppEnv>()
 
 scheduleRoutes.get('/', async (c) => {
@@ -90,7 +121,11 @@ scheduleRoutes.get('/', async (c) => {
     loadSettings(db),
   ])
   const today = todayIn(store.timezone)
+  const out = shifts.map((s) => shiftOut(s, store.timezone))
+  const ctx = await weekContext(db, store, week, settings)
   return c.json({
+    rules: ctx.rules,
+    warnings: out.length ? checkWeek(ctx, out) : [],
     store,
     week,
     days,
@@ -103,7 +138,7 @@ scheduleRoutes.get('/', async (c) => {
     overtimeMinutes: settings.scheduling.weeklyOvertimeMinutes,
     maxShiftMinutes: settings.scheduling.maxShiftMinutes,
     people: people.map((p) => ({ id: p.id, name: displayName(p), firstName: p.firstName, role: p.role })),
-    shifts: shifts.map((s) => shiftOut(s, store.timezone)),
+    shifts: out,
     timeOff: timeOff.map((t) => ({ id: t.id, userId: t.userId, startDate: t.startDate, endDate: t.endDate, status: t.status, type: t.type })),
   })
 })
@@ -239,4 +274,87 @@ scheduleRoutes.post('/publish', async (c) => {
   const people = await db.selectDistinct({ userId: schema.shifts.userId }).from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, week), lte(schema.shifts.date, addDays(week, 5))))
   c.executionCtx.waitUntil(notify(c.env, db, people.map((p) => p.userId), 'schedule_published', `Your ${store.name} schedule for ${fmtWeek(week)} is posted. Open Crew to see your shifts.`))
   return c.json({ ok: true, notified: people.length })
+})
+
+scheduleRoutes.get('/rules', async (c) => {
+  const db = c.get('db')
+  const storeId = intParam(c.req.query('storeId'), 'store')
+  requireManager(c.get('user'), storeId)
+  return c.json(await loadRules(db, storeId))
+})
+
+scheduleRoutes.put('/rules', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ storeId: number; rules: unknown }>(c)
+  const storeId = intParam(String(b.storeId), 'store')
+  requireManager(user, storeId)
+  await storeById(db, storeId)
+  const before = await loadRules(db, storeId)
+  const rules = normalizeRules(b.rules)
+  const now = Date.now()
+  await db
+    .insert(schema.scheduleRules)
+    .values({ storeId, rules, updatedBy: user.id, updatedAt: now })
+    .onConflictDoUpdate({ target: schema.scheduleRules.storeId, set: { rules, updatedBy: user.id, updatedAt: now } })
+  await audit(db, user, { action: 'update', entity: 'schedule_rules', entityId: storeId, storeId, before, after: rules })
+  return c.json(rules)
+})
+
+/** Builds the week from the store's rules. Replaces shifts on the days it fills; past days and today are kept. */
+scheduleRoutes.post('/generate', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ storeId: number; week: string }>(c)
+  const storeId = intParam(String(b.storeId), 'store')
+  requireManager(user, storeId)
+  const store = await storeById(db, storeId)
+  const week = weekParam(b.week)
+  const settings = await loadSettings(db)
+  const today = todayIn(store.timezone)
+  const last = lastSchedulableDate(today, settings.scheduling.weeksAhead)
+  const days = weekDays(week)
+  const fillDays = days.filter((d) => d > today && d <= last)
+  if (fillDays.length === 0) fail(422, 'There are no days left to schedule in this week.')
+
+  const existing = await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, days[0]), lte(schema.shifts.date, days[5])))
+  const kept = existing.filter((s) => !fillDays.includes(s.date)).map((s) => shiftOut(s, store.timezone))
+  const replaced = existing.filter((s) => fillDays.includes(s.date))
+  const ctx = await weekContext(db, store, week, settings)
+  const result = generateWeek({ ...ctx, fillDays, kept })
+
+  // Same hard checks as a hand-made shift (time off, overlaps with other stores, limits).
+  const others = await db
+    .select()
+    .from(schema.shifts)
+    .where(and(inArray(schema.shifts.userId, ctx.people.map((p) => p.id).concat(-1)), gte(schema.shifts.date, addDays(days[0], -1)), lte(schema.shifts.date, addDays(days[5], 1))))
+  const approved = ctx.timeOff.filter((t) => t.status === 'approved')
+  const rows: (typeof schema.shifts.$inferInsert)[] = []
+  const unfilled = [...result.unfilled]
+  const now = Date.now()
+  for (const s of result.shifts) {
+    const startsAt = zonedToUtc(s.date, s.startMin, store.timezone)
+    const endsAt = zonedToUtc(s.date, s.endMin, store.timezone)
+    const errors = validateShift({
+      shift: s,
+      startsAt,
+      endsAt,
+      otherShifts: others.filter((o) => o.userId === s.userId && !(o.storeId === storeId && fillDays.includes(o.date))),
+      approvedTimeOff: approved.filter((t) => t.userId === s.userId),
+      hours: store,
+      today,
+      settings,
+    })
+    if (errors.length) {
+      unfilled.push(`${ctx.people.find((p) => p.id === s.userId)?.name ?? 'Someone'} ${s.date}: ${errors[0]}`)
+      continue
+    }
+    rows.push({ storeId, userId: s.userId, date: s.date, startsAt, endsAt, segments: s.segments, note: null, createdAt: now })
+  }
+
+  const range = and(eq(schema.shifts.storeId, storeId), inArray(schema.shifts.date, fillDays))
+  await db.batch([db.delete(schema.shifts).where(range), ...rows.map((r) => db.insert(schema.shifts).values(r))] as unknown as Parameters<DB['batch']>[0])
+  await markEdited(db, storeId, week)
+  await audit(db, user, { action: 'generate', entity: 'week', entityId: `${storeId}:${week}`, storeId, before: { shifts: replaced.length }, after: { shifts: rows.length, days: fillDays } })
+  return c.json({ created: rows.length, removed: replaced.length, days: fillDays, unfilled })
 })
