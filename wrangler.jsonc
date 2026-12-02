@@ -23,6 +23,21 @@
     // TWILIO_FROM_NUMBER with `wrangler secret put`.
     "AUTH_MODE": "demo"
   },
+  // Branch previews (`wrangler preview`, run by Workers Builds on non-main branches). Bindings and
+  // vars are not inherited, so they are repeated here. Previews currently share the production
+  // database; give them their own before real data goes in. PIN_PEPPER is set with
+  // `wrangler preview base-config secret put`.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "crew-db",
+        "database_id": "e27c1c55-8290-48d0-9547-d11f3434a0da",
+        "migrations_dir": "migrations"
+      }
+    ],
+    "vars": { "AUTH_MODE": "demo" }
+  },
   "triggers": { "crons": ["15 * * * *"] },
   "observability": { "enabled": true }
 }
