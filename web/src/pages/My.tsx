@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { POSITION_LABEL } from '../../../shared/constants'
+import { POSITION_LABEL, ROLE_LABEL, type Role } from '../../../shared/constants'
 import { addDays, fmtDate, fmtDuration, fmtMinutesOfDay, fmtTimeIn, mondayOf } from '../../../shared/dates'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Shift, type TimeOffRequest, type TimesheetRow } from '../lib/api'
@@ -17,6 +17,7 @@ interface MySchedule {
   days: string[]
   published: boolean
   shifts: MyShift[]
+  everyone: (Shift & { name: string; role: Role | null; mine: boolean })[]
   timeOff: TimeOffRequest[]
 }
 
@@ -33,12 +34,77 @@ export function MySchedulePage() {
   const total = d?.shifts.reduce((a, s) => a + s.segments.reduce((b, x) => b + x.minutes, 0), 0) ?? 0
   const today = localToday()
   const forecast = useForecast(me.user.storeId)
+  const [view, setView] = useState<'me' | 'everyone'>(() => (localStorage.getItem('crew.mySchedule.view') === 'everyone' ? 'everyone' : 'me'))
+  const pickView = (v: 'me' | 'everyone') => (setView(v), localStorage.setItem('crew.mySchedule.view', v))
 
   return (
     <div className="animate-fade-in">
-      <PageHeader title="My schedule" subtitle={d ? `${d.shifts.length} shifts · ${fmtDuration(total)} this week` : undefined} actions={<WeekPicker week={week} onChange={setWeek} back={4} ahead={13} />} />
+      <PageHeader
+        title="My schedule"
+        subtitle={d ? `${d.shifts.length} shifts · ${fmtDuration(total)} this week` : undefined}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              value={view}
+              onChange={pickView}
+              options={[
+                { value: 'me', label: 'Just me' },
+                { value: 'everyone', label: 'Everyone' },
+              ]}
+            />
+            <WeekPicker week={week} onChange={setWeek} back={4} ahead={13} />
+          </div>
+        }
+      />
       {q.isLoading || !d ? (
         <Loading />
+      ) : view === 'everyone' ? (
+        !d.published ? (
+          <Empty title="This week isn't posted yet." icon="calendar">
+            You'll see everyone's shifts once your manager publishes the week.
+          </Empty>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {d.days.map((day) => {
+              const shifts = d.everyone.filter((s) => s.date === day)
+              const isToday = day === today
+              return (
+                <section
+                  key={day}
+                  className="rounded-xl border bg-surface p-3.5"
+                  style={isToday ? { background: 'var(--accent-wash)', borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' } : undefined}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[14.5px] font-medium">
+                      {fmtDate(day, true)}
+                      {isToday && <span className="ml-2 text-[12px] font-medium text-accent">Today</span>}
+                    </div>
+                    <span className="text-[12.5px] text-muted">{shifts.length ? `${shifts.length} working` : 'Nobody scheduled'}</span>
+                  </div>
+                  {shifts.length > 0 && (
+                    <div className="mt-2 flex flex-col">
+                      {shifts.map((s) => (
+                        <div key={s.id} className="grid grid-cols-[7.5rem_1fr] items-center gap-x-3 border-t border-line py-2 first:border-0 sm:grid-cols-[8.5rem_10rem_1fr]">
+                          <span className="text-[13px] tabular-nums">
+                            {fmtMinutesOfDay(s.startMin)} – {fmtMinutesOfDay(s.endMin)}
+                          </span>
+                          <span className={s.mine ? 'text-[13.5px] font-semibold text-accent' : 'text-[13.5px]'}>
+                            {s.mine ? 'You' : s.name}
+                            {s.role && <span className="ml-1.5 text-[12px] font-normal text-faint">{ROLE_LABEL[s.role]}</span>}
+                          </span>
+                          <div className="col-span-2 mt-1 flex flex-col gap-1 sm:col-span-1 sm:mt-0">
+                            <SegmentBar segments={s.segments} className="h-1.5" />
+                            <span className="text-[12px] text-muted">{segmentText(s)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )
+            })}
+          </div>
+        )
       ) : d.shifts.length === 0 && !d.published ? (
         <Empty title="Your schedule for this week isn't posted yet." icon="calendar">
           You'll get a text when your manager publishes it.

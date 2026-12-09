@@ -69,10 +69,25 @@ meRoutes.get('/schedule', async (c) => {
         .innerJoin(schema.users, eq(schema.users.id, schema.shifts.userId))
         .where(and(inArray(schema.shifts.storeId, [...new Set(visible.map((s) => s.storeId))]), inArray(schema.shifts.date, [...new Set(visible.map((s) => s.date))])))
     : []
+  // Everyone working at your home store this week, for the "Everyone" filter. Published weeks only.
+  const homePublished = weeks.some((w) => w.storeId === user.storeId && w.status === 'published')
+  const home = user.storeId != null ? stores.get(user.storeId) : undefined
+  const everyone =
+    home && homePublished
+      ? (
+          await db
+            .select({ s: schema.shifts, firstName: schema.users.firstName, lastName: schema.users.lastName, role: schema.users.role })
+            .from(schema.shifts)
+            .innerJoin(schema.users, eq(schema.users.id, schema.shifts.userId))
+            .where(and(eq(schema.shifts.storeId, home.id), gte(schema.shifts.date, days[0]), lte(schema.shifts.date, days[5])))
+            .orderBy(asc(schema.shifts.startsAt))
+        ).map((x) => ({ ...shiftOut(x.s, home.timezone), name: `${x.firstName} ${x.lastName.charAt(0)}.`, role: x.role, mine: x.s.userId === user.id }))
+      : []
   return c.json({
     week: ws,
     days,
-    published: weeks.some((w) => w.storeId === user.storeId && w.status === 'published'),
+    published: homePublished,
+    everyone,
     shifts: visible.map((s) => {
       const st = stores.get(s.storeId)!
       return {
