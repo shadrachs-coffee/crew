@@ -45,7 +45,7 @@ The generator builds a **draft** week for one store. Nothing is published automa
 
 ## 3. Always applied (hard rules, can't be turned off)
 
-- Inside the employee's **availability** window and **max hours** for that day
+- **Never outside someone's availability** *(decided by Dustin, Dec 9, 2026)*. Each generated shift must fit entirely inside one of that person's availability blocks for the day and within their **max hours** for that day. If nobody is available, the slot is left unfilled and listed in the summary; the generator never stretches someone's hours to fill it. This is stricter than manual scheduling, where going outside availability is only a warning (Feature 3 in CLAUDE.md).
 - Not on **approved time off**
 - Inside **store hours**, and not on closed days or Sundays
 - **One shift per person per day**, and no overlaps
