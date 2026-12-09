@@ -8,6 +8,7 @@ import { scheduleRoutes } from './routes/schedule'
 import { timeOffRoutes } from './routes/timeoff'
 import { deviceRoutes, kioskRoutes, missedPunchJob, payrollRoutes, timesheetRoutes } from './routes/timeclock'
 import { adminRoutes, dashboardRoutes, importRoutes, meRoutes } from './routes/misc'
+import { weatherRoutes } from './routes/weather'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -46,6 +47,7 @@ app.route('/timesheets', timesheetRoutes)
 app.route('/payroll', payrollRoutes)
 app.route('/admin', adminRoutes)
 app.route('/import', importRoutes)
+app.route('/weather', weatherRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {

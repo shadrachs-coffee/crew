@@ -6,10 +6,12 @@ import { useApp } from '../App'
 import { api, useAction, useApi, type SchedulePayload, type Segment, type Shift } from '../lib/api'
 import { fromTimeInput, toTimeInput, useWeekParam } from '../lib/util'
 import { Button, cx, ErrorNote, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Pill, PositionLegend, PositionSwatch, SegmentBar, Select, toast, Textarea } from '../ui/kit'
+import { useForecast, WeatherCompact } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
 
 export function SchedulePage() {
   const { store } = useApp()
+  const forecast = useForecast(store?.id)
   const [week, setWeek] = useWeekParam()
   const [roleFilter, setRoleFilter] = useState<Role | ''>('')
   const [editing, setEditing] = useState<{ shift?: Shift; userId?: number; date?: string } | null>(null)
@@ -107,6 +109,7 @@ export function SchedulePage() {
                 <th key={day} className={cx('px-2 py-2.5 align-bottom', day === d.today && 'bg-sunken/60')}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{dowLabel(day)}</div>
                   <div className={cx('text-[14.5px] font-medium tabular-nums', day === d.today && 'text-accent')}>{fmtDate(day)}</div>
+                  {forecast.get(day) && <WeatherCompact day={forecast.get(day)!} className="mt-0.5" />}
                 </th>
               ))}
               <th className="w-20 px-3 py-2.5 text-right text-[11px] font-medium uppercase tracking-wide text-faint">Hours</th>

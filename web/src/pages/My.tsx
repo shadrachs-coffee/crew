@@ -5,6 +5,8 @@ import { useApp } from '../App'
 import { api, useAction, useApi, type Shift, type TimeOffRequest, type TimesheetRow } from '../lib/api'
 import { localToday, useWeekParam } from '../lib/util'
 import { Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Row, SegmentBar, Segmented, Stat, Textarea, toast, type Status } from '../ui/kit'
+import { weatherTip } from '../../../shared/weather'
+import { useForecast, WeatherLine } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
 
 type MyShift = Shift & { storeName: string; with: string[] }
@@ -29,6 +31,7 @@ export function MySchedulePage() {
   const d = q.data
   const total = d?.shifts.reduce((a, s) => a + s.segments.reduce((b, x) => b + x.minutes, 0), 0) ?? 0
   const today = localToday()
+  const forecast = useForecast(me.user.storeId)
 
   return (
     <div className="animate-fade-in">
@@ -45,6 +48,8 @@ export function MySchedulePage() {
             const shifts = d.shifts.filter((s) => s.date === day)
             const off = d.timeOff.find((t) => t.startDate <= day && day <= t.endDate)
             const isToday = day === today
+            const wx = forecast.get(day)
+            const tip = wx && shifts.length ? weatherTip(wx, shifts[0].startMin) : ''
             return (
               <section
                 key={day}
@@ -77,6 +82,8 @@ export function MySchedulePage() {
                     {s.note && <div className="text-[12.5px] text-muted">Note: {s.note}</div>}
                   </div>
                 ))}
+                {wx && <WeatherLine day={wx} className="mt-2.5" />}
+                {tip && <div className="mt-1.5 text-[12.5px] font-medium text-accent">{tip}</div>}
               </section>
             )
           })}
