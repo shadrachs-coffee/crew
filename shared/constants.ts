@@ -78,6 +78,14 @@ export interface Settings {
   hq: {
     timesheetApproverId: number | null // the accountant who approves Headquarters timesheets (Corey)
   }
+  payroll: {
+    anchorPayday: string // any real payday (a Friday); paydays repeat every periodDays from it
+    periodDays: number // 14: paid every two weeks
+    periodEndsDaysBeforePayday: number // 5: Dec 11 payday pays work through Sunday, Dec 6
+    deadlineDaysBeforePayday: number // 3: timesheets finalized by Tuesday...
+    deadlineMinutes: number // ...at 12:00 PM store time
+    reminderMinutes: number // reminders go out Monday and Tuesday at this time (8:00 AM)
+  }
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -94,4 +102,5 @@ export const DEFAULT_SETTINGS: Settings = {
   approvals: { regionalChangesNeedAdmin: false },
   permissions: { crewSeeReportCards: false },
   hq: { timesheetApproverId: null },
+  payroll: { anchorPayday: '2026-12-11', periodDays: 14, periodEndsDaysBeforePayday: 5, deadlineDaysBeforePayday: 3, deadlineMinutes: 12 * 60, reminderMinutes: 8 * 60 },
 }

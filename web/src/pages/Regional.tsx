@@ -7,6 +7,7 @@ import { useApp } from '../App'
 import { api, useAction, useApi, type RaiseRequest } from '../lib/api'
 import { Button, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Select, Textarea, toast, type Status } from '../ui/kit'
 import { changeSummary } from './Team'
+import { PayPeriodBanner } from './Payroll'
 
 interface StoreOverview {
   id: number
@@ -39,6 +40,8 @@ export function RegionalPage() {
           An admin assigns stores to regional managers.
         </Empty>
       ) : (
+        <>
+        <PayPeriodBanner overview />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {q.data.map((s) => {
             const items: [number, string, Status][] = [
@@ -93,6 +96,7 @@ export function RegionalPage() {
             )
           })}
         </div>
+        </>
       )}
       <Panel className="mt-5" title="Sales & performance">
         <p className="text-[13px] text-muted">Sales, sales per labor hour, labor cost %, average ticket, service time, and top performers across your stores appear here once Touchpoint data is imported (Phase 4).</p>

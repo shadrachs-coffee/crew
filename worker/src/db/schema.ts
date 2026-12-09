@@ -234,3 +234,16 @@ export const notifications = sqliteTable('notifications', {
   error: text('error'),
   createdAt: integer('created_at').notNull(),
 })
+
+/** Pay-period reminders and late notices already sent, so the hourly job sends each once. Late rows are the log of missed deadlines. */
+export const payPeriodNotices = sqliteTable(
+  'pay_period_notices',
+  {
+    payday: text('payday').notNull(),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    kind: text('kind', { enum: ['reminder_1', 'reminder_2', 'late'] }).notNull(),
+    detail: text('detail'), // JSON: counts at the time
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.payday, t.storeId, t.kind] })],
+)

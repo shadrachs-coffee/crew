@@ -143,6 +143,10 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Schedule published, time-off decision, new raise request for a regional, missed punch for a manager.
 
 ### 11. Payroll export
+- **Pay periods:** every two weeks, paid Fridays (e.g., Dec 11 and Dec 25, 2026). A payday pays the two Mon–Sun weeks ending the Sunday before (Dec 11 pays Nov 23 – Dec 6). Settings: `payroll`.
+- **Deadline:** store managers approve every timesheet and fix missing clock-outs, and HQ staff close out their own time, by **Tuesday 12:00 PM** of payday week.
+- Reminders go to managers (and HQ staff with open time) Monday and Tuesday at 8 AM. At the deadline, any location not finalized is **logged as late** (audit log + `pay_period_notices`) and its Regional Manager is texted; Corey is texted for HQ. Late stays marked even after it's finished.
+- **Payroll report:** Corey (accountant) and admins see every location's status and hours per person per week and export all locations as one CSV. Regionals see their stores; managers see a banner on their dashboard.
 - Export approved hours per pay period. The payroll provider and format are TBD. Build the export so the format can be added later without reworking timesheets.
 
 ---
@@ -175,7 +179,7 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 2. **Employees under 18:** whether there are any, and the hour limits that apply.
 3. **Paid time off policy:** who earns it is settled (Store Managers and above). Still open: how much, carryover, and whether payroll already tracks balances.
 4. **Overtime:** confirm over 40 hours/week; whether to warn before someone reaches it.
-5. **Payroll provider, pay period, and export format.**
+5. **Payroll provider and export format.** Pay period and deadline are settled (see Feature 11).
 6. **Regional assignments** for each store. For now Nathan Maddox oversees all of them.
 7. **Admin approval:** do Regional Managers' wage/role changes need Admin approval?
 8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?

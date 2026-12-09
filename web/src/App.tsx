@@ -14,6 +14,7 @@ import { ApprovalsPage, RegionalPage } from './pages/Regional'
 import { SettingsPage } from './pages/Settings'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
+import { PayrollReportPage } from './pages/Payroll'
 
 // ---------------------------------------------------------------------------
 // Session + selected store
@@ -92,6 +93,7 @@ function Authed() {
           {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
           {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
+          {(ctx.isOverseer || ctx.me.hq.approver) && <Route path="/payroll-report" component={PayrollReportPage} />}
           <Route path="/my" component={MySchedulePage} />
           <Route path="/my/time-off" component={MyTimeOffPage} />
           <Route path="/my/hours" component={MyHoursPage} />
@@ -145,6 +147,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
       items: [
         { href: '/regional', label: 'Overview', icon: 'chart', mobile: true },
         { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
+        { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
       ],
     })
   }
@@ -166,6 +169,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
       items: [
         ...(me.hq.member ? [{ href: '/hq', label: 'My week', icon: 'clock', mobile: true }, { href: '/hq/time-off', label: 'Time off', icon: 'plane', mobile: true }] : []),
         ...(me.hq.canSeeTimesheets ? [{ href: '/hq/timesheets', label: 'HQ timesheets', icon: 'file' }] : []),
+        ...(me.hq.approver && !isOverseer ? [{ href: '/payroll-report', label: 'Payroll report', icon: 'download' }] : []),
       ],
     })
   }

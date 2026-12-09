@@ -7,7 +7,8 @@
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { addDays, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
-import type { Position, Role } from '../shared/constants'
+import { DEFAULT_SETTINGS, type Position, type Role } from '../shared/constants'
+import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 
 const TZ = 'America/Chicago'
 const pepper = process.env.PIN_PEPPER ?? readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/PIN_PEPPER=(.*)/)?.[1]?.trim()
@@ -21,7 +22,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -117,13 +118,16 @@ for (const s of stores) {
 // ---- Schedules: this week published, next week as a draft ----
 const thisWeek = mondayOf(today)
 const nextWeek = addDays(thisWeek, 7)
+// The pay period being finalized now: worked, punched, and (mostly) approved. Two stores run late.
+const payPeriod = lastEndedPeriod(today, DEFAULT_SETTINGS.payroll)
+const LATE_STORES = [3, 12]
 let shiftId = 1
 interface Shift { id: number; storeId: number; userId: number; date: string; start: number; end: number; segments: { position: Position; minutes: number }[] }
 const shifts: Shift[] = []
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
-  for (const week of [thisWeek, nextWeek]) {
-    insert('weeks', { store_id: s.id, week_start: week, status: week === thisWeek ? 'published' : 'draft', published_at: week === thisWeek ? now - 5 * 86_400_000 : null, edited_since_publish: 0 })
+  for (const week of [...payPeriod.weeks.filter((w) => w < thisWeek), thisWeek, nextWeek]) {
+    insert('weeks', { store_id: s.id, week_start: week, status: week === nextWeek ? 'draft' : 'published', published_at: week === nextWeek ? null : zonedToUtc(addDays(week, -5), 10 * 60, TZ), edited_since_publish: 0 })
     const load = new Map<number, number>()
     weekDays(week).forEach((date, di) => {
       const sat = weekdayIndex(date) === 5
@@ -160,7 +164,8 @@ for (const s of stores) {
 for (const sh of shifts)
   insert('shifts', { id: sh.id, store_id: sh.storeId, user_id: sh.userId, date: sh.date, starts_at: zonedToUtc(sh.date, sh.start, TZ), ends_at: zonedToUtc(sh.date, sh.end, TZ), segments: JSON.stringify(sh.segments), note: null, created_at: now })
 
-// ---- Punches for this week's past shifts (and anyone mid-shift right now) ----
+// ---- Punches for past shifts (and anyone mid-shift right now) ----
+const worked = new Map<string, number>() // userId:storeId:week -> minutes, for approvals
 const forgotDate = weekdayIndex(addDays(today, -1)) === 6 ? addDays(today, -2) : addDays(today, -1)
 const jitter = (seed: number) => ((seed * 7919) % 11) - 5
 for (const sh of shifts) {
@@ -174,13 +179,41 @@ for (const sh of shifts) {
   pun('clock_in', inAt)
   const mid = startsAt + (endsAt - startsAt) / 2
   const len = sh.end - sh.start
+  let breakMs = 0
   if (len >= 6 * 60 && mid < now) {
     pun('break_start', mid, { break_paid: 0 })
-    if (mid + 30 * 60_000 < now) pun('break_end', mid + 30 * 60_000)
+    if (mid + 30 * 60_000 < now) (pun('break_end', mid + 30 * 60_000), (breakMs = 30 * 60_000))
   }
   // One forgotten clock-out per store on the last workday, so "missed punches" has something to show.
-  const forgot = sh.date === forgotDate && sh.userId === shifts.find((x) => x.storeId === sh.storeId && x.date === sh.date)?.userId
-  if (endsAt < now && !forgot) pun('clock_out', endsAt + jitter(sh.id + 3) * 60_000)
+  // A late store also left one open at the end of the pay period.
+  const firstOnDay = sh.userId === shifts.find((x) => x.storeId === sh.storeId && x.date === sh.date)?.userId
+  const forgot = firstOnDay && (sh.date === forgotDate || (LATE_STORES[1] === sh.storeId && sh.date === addDays(payPeriod.end, -1)))
+  if (endsAt < now && !forgot) {
+    const outAt = endsAt + jitter(sh.id + 3) * 60_000
+    pun('clock_out', outAt)
+    const key = `${sh.userId}:${sh.storeId}:${mondayOf(sh.date)}`
+    worked.set(key, (worked.get(key) ?? 0) + Math.round((outAt - inAt - breakMs) / 60_000))
+  }
+}
+
+// ---- Approvals for the pay period being finalized ----
+{
+  const due = zonedToUtc(payPeriod.deadlineDate, payPeriod.deadlineMinutes, TZ)
+  const pastDue = deadlinePhase(payPeriod, today, Math.floor((now - zonedToUtc(today, 0, TZ)) / 60_000), DEFAULT_SETTINGS.payroll) === 'past'
+  for (const [key, minutes] of worked) {
+    const [userId, storeId, week] = key.split(':')
+    if (!payPeriod.weeks.includes(week)) continue
+    // Late stores approved their first week only.
+    if (LATE_STORES.includes(Number(storeId)) && week !== payPeriod.weeks[0]) continue
+    const manager = storeTeams.get(Number(storeId))![0]
+    insert('timesheet_approvals', { user_id: Number(userId), store_id: Number(storeId), week_start: week, approved_by: manager.id, approved_at: Math.min(now, due) - (3 + (Number(storeId) % 5)) * 3_600_000, worked_minutes: minutes })
+  }
+  if (pastDue)
+    for (const s of stores) {
+      const late = LATE_STORES.includes(s.id)
+      insert('pay_period_notices', { payday: payPeriod.payday, store_id: s.id, kind: 'late', detail: JSON.stringify({ finalized: !late, unapproved: late ? 6 : 0, needsFix: late && s.id === LATE_STORES[1] ? 1 : 0 }), at: due + 15 * 60_000 })
+      if (late) insert('audit_log', { actor_id: null, store_id: s.id, action: 'late', entity: 'pay_period', entity_id: `${s.id}:${payPeriod.payday}`, before: null, after: JSON.stringify({ open: 'unapproved timesheets' }), reason: null, at: due + 15 * 60_000 })
+    }
 }
 
 // ---- Time off ----

@@ -290,7 +290,7 @@ async function requireHqTimesheets(c: Ctx) {
   return { db, user, hq, settings, canApprove: user.id === approverId, approverId }
 }
 
-async function hqTimesheet(db: DB, hq: Store, week: string, missedAfterMs: number) {
+export async function hqTimesheet(db: DB, hq: Store, week: string, missedAfterMs: number) {
   const now = Date.now()
   const days = hqDays(week)
   const people = await db.select().from(schema.users).where(eq(schema.users.storeId, hq.id)).orderBy(asc(schema.users.lastName))
