@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "crew",
+  // Robby@shadrachscoffee.com's Account (the Shadrach's account).
+  "account_id": "184ea4b73dd31e4c28ddd5bdcdf28529",
   "main": "worker/src/index.ts",
   "workers_dev": true,
   "compatibility_date": "2026-11-01",
@@ -24,5 +26,22 @@
     "AUTH_MODE": "demo"
   },
   "triggers": { "crons": ["15 * * * *"] },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Branch previews (`wrangler preview`, run by Workers Builds for non-main branches).
+  // Bindings and vars aren't inherited, so they're repeated here. Previews use their own
+  // database so testing never touches live data. PIN_PEPPER for previews is set with
+  // `wrangler preview secret put PIN_PEPPER`.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "crew-preview-db",
+        "database_id": "cbed1525-2b17-4b04-83c7-02858881b855",
+        "migrations_dir": "migrations"
+      }
+    ],
+    "vars": {
+      "AUTH_MODE": "demo"
+    }
+  }
 }
