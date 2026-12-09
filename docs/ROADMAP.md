@@ -27,7 +27,7 @@ This file answers three questions: **what's done, what's waiting on Robby, and w
 
 ### On `main` (live)
 - [x] Phase 1: Foundation (schema, sign-in, access levels, audit log, team)
-- [x] Phase 2: Replace When I Work (schedule builder, tablet time clock, timesheets, time off, employee views, texts, payroll export, When I Work import)
+- [x] Phase 2: Replace When I Work (schedule builder, tablet time clock *(no longer the store clock; see the Dec 9 decision below)*, timesheets, time off, employee views, texts, payroll export, When I Work import)
 - [x] Phase 3: Growth (reviews, raises, follow-ups, raise & promotion approvals)
 - [x] Moved to the Shadrach's Cloudflare account
 
@@ -71,18 +71,19 @@ Suggested order. Each one says what it needs first.
 
 | # | Branch | Spec | Needs first | Why this order |
 |---|---|---|---|---|
-| 1 | `feature/store-calendar` | store-calendar.md | — | Hours, holidays and alerts are used by almost everything else |
-| 2 | `feature/schedule-deadlines` | schedule-deadlines.md | — | Small; enforces the company standard from day one |
-| 3 | `feature/promos` | promos.md | 1 | Reuses the alert system from #1 |
-| 4 | `feature/attendance` | attendance.md | time clock (done) | Uses Crew's own punches; useful right at launch |
-| 5 | `feature/admin-time` | manager-admin-time.md | — | Needed for accurate manager payroll |
-| 6 | `feature/touchpoint-import` | touchpoint-import.md | — | Starts Phase 4; loads sales and drink-mix history |
-| 7 | `feature/report-cards` | CLAUDE.md feature 8 | 6 | Grades by position, heat map, best crew |
-| 8 | `feature/shop-report` | shop-report.md | 1, 2, 4 (6 for trends) | Pulls the numbers from all of the above |
-| 9 | `feature/regional-overview` | CLAUDE.md feature 9 | 6 | Sales and labor per store |
-| 10 | `feature/auto-schedule` | auto-schedule.md | 1, 3, 6, 7 + Robby's OK | Needs hours, promos, sales and skill scores to work well |
+| 1 | `feature/touchpoint-timecards` | touchpoint-import.md (Timecard Audit Log part) | — | **Store hours come from Touchpoint**, so timesheets and payroll for store staff depend on this import |
+| 2 | `feature/store-calendar` | store-calendar.md | — | Hours, holidays and alerts are used by almost everything else |
+| 3 | `feature/admin-time` | manager-admin-time.md | 1 | Managers' Crew clock-in for admin work; checks for overlap with Touchpoint hours |
+| 4 | `feature/schedule-deadlines` | schedule-deadlines.md | — | Small; enforces the company standard from day one |
+| 5 | `feature/promos` | promos.md | 2 | Reuses the alert system from #2 |
+| 6 | `feature/attendance` | attendance.md | 1 | Checks Touchpoint clock-ins against the published schedule |
+| 7 | `feature/touchpoint-sales` | touchpoint-import.md (Gross Revenue, All Options, bulk import, workload) | 1 | Starts Phase 4: sales and drink-mix history |
+| 8 | `feature/report-cards` | CLAUDE.md feature 8 | 7 | Grades by position, heat map, best crew |
+| 9 | `feature/shop-report` | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
+| 10 | `feature/regional-overview` | CLAUDE.md feature 9 | 7 | Sales and labor per store |
+| 11 | `feature/auto-schedule` | auto-schedule.md | 2, 5, 7, 8 + Robby's OK | Needs hours, promos, sales and skill scores to work well |
 
-Items 1, 2, 4 and 5 don't depend on each other and could be built in parallel by different people.
+Items 1, 2 and 4 don't depend on each other and could be built in parallel by different people.
 
 ## Step 3: ready to switch off When I Work
 
@@ -94,6 +95,8 @@ These are CLAUDE.md open questions that block launch, not features:
 - [ ] Position colors approved
 - [ ] Real Twilio texts switched on (`AUTH_MODE = "twilio"`), and admin phone numbers updated
 - [ ] Real team data imported from When I Work
+- [ ] Touchpoint timecard import running on a regular schedule (who imports, how often) so payroll has every day
+- [ ] Robby decides what to do with the store tablet kiosk (remove it or reuse it)
 - [ ] Launch date / When I Work renewal date
 
 ---
@@ -104,3 +107,4 @@ These are CLAUDE.md open questions that block launch, not features:
 |---|---|---|---|
 | Dec 9, 2026 | Auto-schedule never schedules outside someone's availability | Dustin | auto-schedule.md |
 | Dec 9, 2026 | Hand-built shifts outside availability stay a warning, not a block | Dustin | auto-schedule.md, CLAUDE.md feature 3 |
+| Dec 9, 2026 | Store crew and managers clock in on **Touchpoint** in the shop; HQ always uses **Crew's** clock-in; managers use Crew's clock-in for admin work outside the shop. The store tablet kiosk is not the store time clock | Dustin (confirm with Robby) | CLAUDE.md feature 2, attendance.md, touchpoint-import.md, manager-admin-time.md, shop-report.md |

@@ -3,9 +3,9 @@
 **Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
 **Source:** the prototype's **Admin time** page (store managers) and the "Manager admin time" panel on the Regional page in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 
-**Why:** store managers do paid work away from the shop (ordering, interviews, bank runs, meetings, training). Today that time isn't recorded anywhere a regional manager can check. In-store time still comes from the store's time clock.
+**Why:** store managers do paid work away from the shop (ordering, interviews, bank runs, meetings, training). Today that time isn't recorded anywhere a regional manager can check. In-shop time still comes from **Touchpoint**, where managers clock in like everyone else. Admin time is clocked in **Crew** *(decided by Dustin, Dec 9, 2026; see CLAUDE.md feature 2)*.
 
-**Related code in the repo:** HQ staff already clock in and out from their own devices with day notes (`worker/src/routes/hq.ts`). Admin time should reuse that pattern where it can.
+**Related code in the repo:** HQ staff already clock in and out from their own devices with day notes (`worker/src/routes/hq.ts`). Admin time uses the same self clock-in from the manager's own phone or computer, not the store tablet.
 
 ---
 
@@ -19,8 +19,8 @@
   - For each day: entries with in, out, total hours and notes, plus a daily total
   - **+ Add** for past days to add time they forgot to clock
   - Tap an entry to edit or delete it
-  - Tags: "**Overlaps in-store time**" when an entry overlaps a time-clock punch by more than 5 minutes, and "**Added Dec 10**" when it was entered more than a day later
-- **Weekly totals:** admin hours, days with admin time, in-store hours (time clock) and the combined total.
+  - Tags: "**Overlaps in-store time**" when an entry overlaps an imported Touchpoint shift by more than 5 minutes, and "**Added Dec 10**" when it was entered more than a day later
+- **Weekly totals:** admin hours, days with admin time, in-shop hours (from the Touchpoint import) and the combined total. If that week's Touchpoint timecards aren't imported yet, say so instead of showing 0.
 - Week navigation: previous, next (not past this week) and "This week".
 
 **Rules when saving:**
@@ -60,5 +60,4 @@ Every create, edit, delete and approval is audit-logged (punch-like data).
 1. Should **Assistant Managers** (or Shift Leaders) also be able to log admin time?
 2. Does admin time count toward the **40-hour overtime warning**?
 3. Is admin time paid at the **same rate** as in-store time?
-4. Should managers be able to clock admin time from **their phone** (like HQ staff), or only from the store tablet?
-5. Approval deadline: by the payroll deadline (Tuesday noon of payday week)?
+4. Approval deadline: by the payroll deadline (Tuesday noon of payday week)?

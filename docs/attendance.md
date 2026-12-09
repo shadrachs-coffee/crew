@@ -3,7 +3,9 @@
 **Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
 **Source:** the prototype's **Attendance** page in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 
-**Important difference from the prototype:** the prototype read clock-ins from Touchpoint, because it had no time clock. The repo has its own time clock (store tablet + PIN), so **Crew's own punches are the source.** Touchpoint timecards only matter for history before launch (`docs/touchpoint-import.md`).
+**Source of clock-ins** *(decided by Dustin, Dec 9, 2026)*: store employees and managers clock in on **Touchpoint** in the shop, so attendance is checked against the **Touchpoint Timecard Audit Log import** (`docs/touchpoint-import.md`), the same way the prototype does it. Crew's own clock-ins (HQ staff and managers' admin time) aren't scheduled shifts and aren't checked for lateness.
+
+Because the data arrives by import rather than live, flags appear **after each import**, not in real time. Import at least weekly (Touchpoint allows 7 days per pull). Daily imports would make it close to live.
 
 ---
 
@@ -13,11 +15,11 @@ Each **published** shift is checked against the employee's punches that day:
 
 - **Late:** the clock-in is more than the **grace period** (default **5 minutes**) after the scheduled start. "Clocked in 12 min late on Sat, Nov 28 (scheduled 5:30a, clocked in 5:42a)."
 - **No clock-in:** there's no clock-in within 2 hours before to 4 hours after the scheduled start, and the shift has started more than the grace period ago.
-  - The prototype only flagged a no clock-in on days when the store had punches, so a missing data import didn't flag everyone. With Crew's own clock this guard isn't needed, but skip days when the store was closed.
+  - Only flag a no clock-in on days that have Touchpoint timecards imported for that store, so a missing import doesn't flag everyone. Skip days when the store was closed.
 - **Not flagged:** days with approved time off, and anyone clocked in on time.
 - Each person, day and shift start is flagged **once**. Re-checking doesn't create duplicates.
 
-When to check: proposed every 15 minutes during store hours, plus once after close.
+When to check: right after each Timecard Audit Log import, for the dates it covers. Re-importing the same dates re-checks them without duplicating flags.
 
 ## 2. Manager review: Attendance page
 
@@ -44,9 +46,9 @@ Each flag shows: name, **Late** or **No clock-in** tag, date, scheduled time, cl
 - Managers and above only. Crew members don't see attendance records in v1 (make this a permission setting, like report cards).
 - Proposed: show the 90-day count on the report card and the raise/promotion review screen.
 
-## 4. Timecard problems (already partly in the repo)
+## 4. Timecard problems
 
-The prototype also listed **timecard flags**: missed clock-outs (fix before payroll), shifts entered after the fact and shifts edited later. The repo already handles missed punches and audit-logs punch edits. Keep showing those on the Attendance page so managers have one place for time problems.
+The Timecard Audit Log import also produces **timecard flags**: missed clock-outs (fix before payroll), shifts entered after the fact, and shifts edited later (`docs/touchpoint-import.md`). Show them on the Attendance page so managers have one place for time problems. Missed clock-outs have to be fixed in Touchpoint (the source of truth for in-shop hours) and then re-imported, or corrected in Crew with a reason (see the open question in `docs/touchpoint-import.md`).
 
 ## 5. Shop report
 

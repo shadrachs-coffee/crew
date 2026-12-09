@@ -36,7 +36,8 @@ Crew **recognizes the report type automatically** from its contents.
   - **Entered after the fact:** clocked out more than an hour after the shift end.
   - **Edited:** each "edit shift" action, with the new times.
 - The preview shows shifts, people and hours on the clock, employees who don't match anyone in Crew, clock-ins with no clock-out yet, and the flags.
-- **In the repo:** Crew has its own time clock, so this report is mainly for **history before launch** (report cards, measured pace) and for comparing Touchpoint with Crew during the switch-over.
+- **This is the source of in-shop hours** *(decided by Dustin, Dec 9, 2026)*. Store crew and managers keep clocking in on Touchpoint, so this import feeds **timesheets, attendance (`docs/attendance.md`) and payroll** for store staff, plus report cards and measured pace. Crew's own clock-in is only for HQ staff and managers' admin time (CLAUDE.md feature 2).
+- Import at least **weekly per store** (7-day pulls). Before each payroll deadline, every day in the pay period must be imported. Show a "missing days" warning on the payroll report when it isn't.
 
 ### All Options (drink mix)
 - Rows look like `group, option…, count, …`. Counts are read from the **"NM - Drink Style"** group (Hot, Iced, Blended, Cali Freeze, Deconstructed), plus Energy/Lemonade base, Shaddy Pop, Cold Brew/Nitro, Coffee Roast, Shakes, Kids, Tea, Espresso drink style, Reviver Smoothie and Water.
@@ -102,3 +103,6 @@ imports                   id, user_id, kind, stores, from_date, to_date, rows, c
 2. **Matching names:** Touchpoint uses "Last, First". Should Crew store each person's Touchpoint name or ID to match reliably?
 3. How far back should history be loaded before launch? (Dustin has July 2026 to now for #101.)
 4. Confirm the station timing defaults and the 45-minute capacity with store managers.
+5. **Who imports timecards, and how often?** Payroll now depends on it. Regional managers weekly? Store managers daily? Should store managers be allowed to import their own store's timecards?
+6. **Fixing a missed clock-out:** correct it in Touchpoint and re-import, or allow a reasoned correction in Crew (audit-logged) that a later import won't overwrite?
+7. **Breaks:** does the Timecard Audit Log include break punches? Break rules (open question 1) depend on it.

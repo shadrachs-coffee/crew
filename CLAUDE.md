@@ -76,7 +76,22 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Phone number → text code → signed in.
 - Only phone numbers already added by a manager or admin can sign in. No self-signup.
 
-### 2. Time clock (store tablet)
+### 2. Time clock
+
+**Where hours come from** *(decided by Dustin, Dec 9, 2026; confirm with Robby)*
+
+| Who | In-shop hours | Work outside the shop |
+|---|---|---|
+| **Store crew** (Trainee through Assistant Manager) | **Touchpoint** (they keep clocking in on the POS) | n/a |
+| **Store Managers** | **Touchpoint** | **Crew clock-in** (admin time, see `docs/manager-admin-time.md`) |
+| **Headquarters staff** | n/a | **Crew clock-in** (always) |
+
+- Touchpoint stays the time clock in the shops. Store hours reach Crew through the **Touchpoint Timecard Audit Log import** (`docs/touchpoint-import.md`), and that import feeds timesheets, attendance and payroll for store staff.
+- Crew's own clock-in is for HQ staff and for managers' admin time only. Both use the self clock-in on their own device (the pattern already built for HQ).
+- A manager's in-shop (Touchpoint) and admin (Crew) time must not overlap. Flag any overlap for review.
+- **The store tablet kiosk below is already built but is not the store time clock.** Don't build more on it. Robby decides whether to remove it or keep it for something else.
+
+The original tablet design, kept for reference:
 - One shared tablet per store, running Crew in a locked "kiosk" view.
 - A manager or admin registers a tablet to a store once. After that it shows only the clock-in screen for that store.
 - Employees enter a **personal PIN** to: clock in, start break, end break, clock out.

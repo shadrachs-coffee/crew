@@ -59,7 +59,7 @@ Also a **week-by-week table** for the last 6 weeks: edits, build time, and publi
 | Punches added or edited after the fact (30 days) | 0 | ≤ 3 | 4+ |
 | Hours worked vs scheduled (last full week) | within 5% | within 12% | more |
 
-In the repo these come from Crew's own time clock and audit log, not Touchpoint.
+These come from the Touchpoint Timecard Audit Log import (store staff clock in on Touchpoint), the same as in the prototype.
 
 ## 6. How the shop is trending (needs Touchpoint sales)
 
