@@ -26,6 +26,15 @@ import { PUNCH_LABEL, PUNCH_TYPES, type PunchType, type Settings } from '../../.
 import { addDays, fmtDate, fmtTimeIn, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { allowedActions, buildSessions, clockState, isMissedPunch, isValidPin, overtimeMinutes, shiftMinutes, type WorkSession } from '../../../shared/rules'
 
+
+/** Manager access to a store, except Headquarters hours: only the HQ approver (the accountant) sees or changes those. */
+async function requireStore(c: Ctx, storeId: number) {
+  const user = c.get('user')
+  requireManager(user, storeId)
+  const store = await c.get('db').query.stores.findFirst({ where: eq(schema.stores.id, storeId) })
+  if (store?.kind === 'hq' && (await loadSettings(c.get('db'))).hq.timesheetApproverId !== user.id) fail(403, 'Only the HQ timesheet approver can see Headquarters hours.')
+}
+
 export const DEVICE_COOKIE = 'crew_device'
 type Store = typeof schema.stores.$inferSelect
 type PunchRow = typeof schema.punches.$inferSelect
@@ -251,7 +260,7 @@ export const deviceRoutes = new Hono<AppEnv>()
 deviceRoutes.get('/', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  await requireStore(c, storeId)
   const rows = await db.select().from(schema.devices).where(and(eq(schema.devices.storeId, storeId), isNull(schema.devices.revokedAt))).orderBy(desc(schema.devices.createdAt))
   const token = getCookie(c, DEVICE_COOKIE)
   const mine = token ? await sha256(token) : null
@@ -263,7 +272,7 @@ deviceRoutes.post('/register', async (c) => {
   const user = c.get('user')
   const b = await body<{ storeId: number; name?: string }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(user, storeId)
+  await requireStore(c, storeId)
   const store = await storeById(db, storeId)
   const token = randomToken()
   const id = await sha256(token)
@@ -278,7 +287,7 @@ deviceRoutes.post('/:id/revoke', async (c) => {
   const user = c.get('user')
   const prefix = c.req.param('id')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(user, storeId)
+  await requireStore(c, storeId)
   const rows = await db.select().from(schema.devices).where(and(eq(schema.devices.storeId, storeId), isNull(schema.devices.revokedAt)))
   const dev = rows.find((r) => r.id.startsWith(prefix)) ?? fail(404, 'Tablet not found.')
   await db.update(schema.devices).set({ revokedAt: Date.now() }).where(eq(schema.devices.id, dev.id))
@@ -296,7 +305,7 @@ export const timesheetRoutes = new Hono<AppEnv>()
 timesheetRoutes.get('/', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  await requireStore(c, storeId)
   const store = await storeById(db, storeId)
   const week = c.req.query('week')
   if (!isValidDate(week)) fail(400, 'Invalid week.')
@@ -309,7 +318,7 @@ timesheetRoutes.get('/punches', async (c) => {
   const userId = intParam(c.req.query('userId'), 'person')
   const person = (await usersByIds(db, [userId]))[0] ?? fail(404, 'Person not found.')
   const storeId = person.storeId ?? fail(422, 'No home store.')
-  requireManager(c.get('user'), storeId)
+  await requireStore(c, storeId)
   const store = await storeById(db, storeId)
   const week = c.req.query('week')
   if (!isValidDate(week)) fail(400, 'Invalid week.')
@@ -327,7 +336,7 @@ async function punchForEdit(c: Ctx, id: number) {
   const db = c.get('db')
   const p = await db.query.punches.findFirst({ where: and(eq(schema.punches.id, id), isNull(schema.punches.deletedAt)) })
   if (!p) fail(404, 'Punch not found.')
-  requireManager(c.get('user'), p.storeId)
+  await requireStore(c, p.storeId)
   return p
 }
 
@@ -342,7 +351,7 @@ timesheetRoutes.post('/punches', async (c) => {
   const b = await body<{ userId: number; type: PunchType; date: string; minutes: number; breakPaid?: boolean; reason: string }>(c)
   const person = (await usersByIds(db, [intParam(String(b.userId), 'person')]))[0] ?? fail(404, 'Person not found.')
   const storeId = person.storeId ?? fail(422, 'No home store.')
-  requireManager(user, storeId)
+  await requireStore(c, storeId)
   if (!b.reason?.trim()) fail(422, 'Every punch fix needs a reason.')
   if (!PUNCH_TYPES.includes(b.type)) fail(422, 'Unknown punch type.')
   if (!isValidDate(b.date) || !Number.isInteger(b.minutes) || b.minutes < 0 || b.minutes >= 1440) fail(422, 'Enter a valid date and time.')
@@ -404,7 +413,7 @@ timesheetRoutes.post('/approve', async (c) => {
   const user = c.get('user')
   const b = await body<{ storeId: number; week: string; userIds: number[]; reopen?: boolean }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(user, storeId)
+  await requireStore(c, storeId)
   if (!isValidDate(b.week)) fail(400, 'Invalid week.')
   const store = await storeById(db, storeId)
   const week = mondayOf(b.week)
@@ -470,7 +479,7 @@ payrollRoutes.get('/formats', (c) => c.json(Object.entries(PAYROLL_FORMATS).map(
 payrollRoutes.get('/summary', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  await requireStore(c, storeId)
   const store = await storeById(db, storeId)
   const from = c.req.query('from')
   const to = c.req.query('to')
@@ -488,7 +497,7 @@ payrollRoutes.get('/export', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(user, storeId)
+  await requireStore(c, storeId)
   const store = await storeById(db, storeId)
   const from = c.req.query('from')
   const to = c.req.query('to')

@@ -272,7 +272,8 @@ async function requireHqTimesheets(c: Ctx) {
   const hq = (await hqStore(db)) ?? fail(404, 'There is no Headquarters yet.')
   const settings = await loadSettings(db)
   const approverId = settings.hq.timesheetApproverId
-  if (user.access !== 'admin' && user.id !== approverId) fail(403, 'Only the HQ timesheet approver and admins can see this.')
+  // Only the accountant who approves HQ hours sees them. Other admins don't.
+  if (approverId == null || user.id !== approverId) fail(403, 'Only the HQ timesheet approver can see this.')
   return { db, user, hq, settings, canApprove: user.id === approverId, approverId }
 }
 
