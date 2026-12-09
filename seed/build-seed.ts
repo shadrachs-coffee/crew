@@ -240,6 +240,8 @@ for (const s of stores) {
 }
 
 // ---- Headquarters: clocked days so far this week, a day added later, notes, and time off ----
+// SAMPLE regular Headquarters employee (no admin access). Added last so other demo phone numbers don't shift.
+const caleb = addPerson({ first: 'Caleb', last: 'Farley', role: null, access: 'crew', storeId: HQ_ID, wage: 1800, hire: '2024-06-03', pin: null })
 {
   const admins = people.filter((p) => p.storeId === HQ_ID)
   const HQ_LAT = 35.842
@@ -263,6 +265,8 @@ for (const s of stores) {
   // Someone clocked in this morning and is still working.
   const dustin = admins.find((p) => p.first === 'Dustin')!
   if (now > zonedToUtc(today, 8 * 60, TZ)) hqPunch(dustin.id, 'clock_in', zonedToUtc(today, 8 * 60 + 2, TZ), 'web')
+  if (days.length) insert('day_notes', { user_id: caleb.id, date: days[0], note: 'Ordered cups and lids for Oxford and Oxford II. Called the Memphis espresso tech about the grinder.', updated_at: now })
+  insert('time_off', { id: toId++, user_id: caleb.id, store_id: HQ_ID, start_date: addDays(thisWeek, 11), end_date: addDays(thisWeek, 11), type: 'unpaid', note: 'Moving', status: 'approved', created_by: caleb.id, created_at: now - 2 * 86_400_000, decided_by: caleb.id, decided_at: now - 2 * 86_400_000, decision_note: 'Headquarters: recorded by employee' })
   if (days.length) insert('day_notes', { user_id: dustin.id, date: days.at(-1), note: 'Reviewed Conway labor numbers with Robby. Started the January schedule template.', updated_at: now })
   const robby = admins.find((p) => p.first === 'Robby')!
   const nathan = admins.find((p) => p.first === 'Nathan')!

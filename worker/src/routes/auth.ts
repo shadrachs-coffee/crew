@@ -1,8 +1,8 @@
 import { Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import { and, eq, gt, inArray, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, ne, type SQL } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { body, fail, randomToken, sha256, type AppEnv, type CurrentUser, type Ctx, type DB } from '../lib/core'
+import { body, fail, loadSettings, randomToken, sha256, type AppEnv, type CurrentUser, type Ctx, type DB } from '../lib/core'
 import { checkVerification, startVerification } from '../lib/sms'
 import { normalizePhone } from '../../../shared/dates'
 
@@ -106,13 +106,16 @@ authRoutes.get('/mode', (c) => c.json({ mode: c.env.AUTH_MODE }))
 authRoutes.get('/demo-accounts', async (c) => {
   if (c.env.AUTH_MODE !== 'demo') return c.json([])
   const db = c.get('db')
-  const pick = async (where: SQL | undefined) => db.query.users.findFirst({ where: and(where, eq(schema.users.active, true)), orderBy: schema.users.id })
+  const approverId = (await loadSettings(db)).hq.timesheetApproverId
+  const atHq = inArray(schema.users.storeId, db.select({ id: schema.stores.id }).from(schema.stores).where(eq(schema.stores.kind, 'hq')))
+  const pick = async (where: SQL | undefined, newest = false) => db.query.users.findFirst({ where: and(where, eq(schema.users.active, true)), orderBy: newest ? desc(schema.users.id) : schema.users.id })
   const rows = [
     ['Admin', await pick(eq(schema.users.access, 'admin'))],
     ['Regional Manager', await pick(eq(schema.users.access, 'regional'))],
     ['Store Manager', await pick(eq(schema.users.access, 'manager'))],
     ['Crew', await pick(eq(schema.users.role, 'barista'))],
-    ['Headquarters', await pick(and(eq(schema.users.access, 'crew'), inArray(schema.users.storeId, db.select({ id: schema.stores.id }).from(schema.stores).where(eq(schema.stores.kind, 'hq')))))],
+    ['Headquarters', await pick(and(eq(schema.users.access, 'crew'), atHq, approverId ? ne(schema.users.id, approverId) : undefined), true)],
+    ['Accountant', approverId ? await pick(eq(schema.users.id, approverId)) : undefined],
   ] as const
   return c.json(rows.filter(([, u]) => u).map(([label, u]) => ({ label, name: `${u!.firstName} ${u!.lastName}`, phone: u!.phone })))
 })
