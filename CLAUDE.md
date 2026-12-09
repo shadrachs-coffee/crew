@@ -152,6 +152,10 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - **Payroll report:** Corey (accountant) and admins see every location's status and hours per person per week and export all locations as one CSV. Regionals see their stores; managers see a banner on their dashboard.
 - Export approved hours per pay period. The payroll provider and format are TBD. Build the export so the format can be added later without reworking timesheets.
 
+### 12. Promo days *(proposed by Dustin, confirm scope with Robby)*
+- Regional Managers enter promo days for their stores. Managers are alerted, the schedule grid highlights the day, and crew members see the promo on My schedule.
+- Full spec: **`docs/promos.md`**. Read it before building anything that touches promos, store hours/holidays alerts, or the employee schedule view.
+
 ---
 
 ## Build phases
@@ -170,7 +174,7 @@ Reviews, raise-eligibility tracking, follow-ups, raise & promotion approvals.
 **Phase 4: Performance**
 Touchpoint import, report cards, insights, regional overview.
 
-**Later ideas (don't build yet):** auto-suggested schedules from report cards and heat map; labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
+**Later ideas (don't build yet):** auto-suggested schedules from report cards and heat map (the prototype's working version is specced in **`docs/auto-schedule.md`**; Dustin wants to move it up, pending Robby's OK); labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
 
 ---
 
