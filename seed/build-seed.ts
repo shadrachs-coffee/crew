@@ -222,14 +222,16 @@ for (const sh of shifts) {
 // Most crew have availability set; one per store hasn't; one per store has a change waiting.
 {
   const P = ['window', 'hot_bar', 'middle', 'line_buster', 'floater'] as const
-  const day = (on: boolean, from = 330, to = 1320, max = 480) => (on ? { on, from, to, maxMinutes: max } : { on: false, from: 0, to: 0, maxMinutes: 0 })
+  const day = (on: boolean, from = 330, to = 1320, max = 480) => (on ? { on, windows: [{ from, to }], maxMinutes: max } : { on: false, windows: [] as { from: number; to: number }[], maxMinutes: 0 })
+  // Students in class mid-morning: open to 10a, then 1p to close.
+  const split = (max = 480) => ({ on: true, windows: [{ from: 330, to: 600 }, { from: 780, to: 1320 }], maxMinutes: max })
   for (const s of stores) {
     const team = storeTeams.get(s.id)!
     const set = new Map<number, ReturnType<typeof day>[]>()
     team.forEach((p, i) => {
       if (i === 11) return // the newest trainee hasn't set availability yet
-      const student = i % 4 === 2 // students: afternoons on weekdays, all day Saturday
-      const days = [0, 1, 2, 3, 4, 5].map((d) => (student ? (d === 5 ? day(true, 360, 1260, 540) : day(d !== (i + s.id) % 5, 780, 1320, 480)) : day(d !== (i + s.id) % 6 || i === 0)))
+      const student = i % 4 === 2 // students: class mid-morning Mon/Wed/Fri, afternoons Tue/Thu, all day Saturday
+      const days = [0, 1, 2, 3, 4, 5].map((d) => (student ? (d === 5 ? day(true, 360, 1260, 540) : d % 2 === 0 ? split() : day(true, 780, 1320, 480)) : day(d !== (i + s.id) % 6 || i === 0)))
       const week = p.role === 'trainee' ? 24 : p.role === 'barista' || p.role === 'animal' ? 30 : 36
       set.set(p.id, days)
       insert('availability', { user_id: p.id, days: JSON.stringify(days), week_minutes: week * 60, set_at: addDays(today, -40 - ((i * 7 + s.id) % 60)), updated_at: now - 40 * 86_400_000 })

@@ -4,15 +4,16 @@ import * as schema from '../db/schema'
 import { audit, auditRow, body, displayName, fail, intParam, requireManager, storeById, usersByIds, type AppEnv, type Ctx, type DB } from '../lib/core'
 import { notify } from '../lib/sms'
 import { todayIn, utcToZoned } from '../../../shared/dates'
-import { outsideAvailability, validateAvailability, validatePreferences, type Availability, type Preferences } from '../../../shared/availability'
+import { normalizeDay, offDay, outsideAvailability, validateAvailability, validatePreferences, type Availability, type Preferences } from '../../../shared/availability'
 
 type AvailRow = typeof schema.availability.$inferSelect
 type PrefRow = typeof schema.preferences.$inferSelect
 
-const availOut = (a: AvailRow | undefined) => (a ? { days: a.days, weekMinutes: a.weekMinutes, setAt: a.setAt } : null)
+// Stored days may be in the older single-window format; always hand out windows.
+const availOut = (a: AvailRow | undefined) => (a ? { days: a.days.map(normalizeDay), weekMinutes: a.weekMinutes, setAt: a.setAt } : null)
 const prefOut = (p: PrefRow | undefined, names: Map<number, string>) =>
   p ? { positions: p.positions, time: p.time, updatedAt: p.updatedAt, updatedBy: p.updatedBy && p.updatedBy !== p.userId ? (names.get(p.updatedBy) ?? null) : null } : null
-const clean = (a: Availability): Availability => ({ days: a.days.map((d) => (d.on ? { on: true, from: d.from, to: d.to, maxMinutes: d.maxMinutes } : { on: false, from: 0, to: 0, maxMinutes: 0 })), weekMinutes: a.weekMinutes })
+const clean = (a: Availability): Availability => ({ days: a.days.map((d) => (d.on ? { on: true, windows: d.windows.map((w) => ({ from: w.from, to: w.to })), maxMinutes: d.maxMinutes } : offDay())), weekMinutes: a.weekMinutes })
 
 /** Availability is for people who work store shifts. */
 async function requireStoreEmployee(c: Ctx) {
@@ -48,7 +49,7 @@ availabilityRoutes.get('/me', async (c) => {
   const names = new Map((await usersByIds(db, [decided?.decidedBy, p?.updatedBy].filter((x): x is number => !!x))).map((u) => [u.id, displayName(u)]))
   return c.json({
     availability: availOut(a),
-    pending: pending ? { id: pending.id, days: pending.days, weekMinutes: pending.weekMinutes, note: pending.note, createdAt: pending.createdAt } : null,
+    pending: pending ? { id: pending.id, days: pending.days.map(normalizeDay), weekMinutes: pending.weekMinutes, note: pending.note, createdAt: pending.createdAt } : null,
     lastDecision: decided && (!pending || decided.createdAt > pending.createdAt) ? { status: decided.status, note: decided.decisionNote, by: decided.decidedBy ? names.get(decided.decidedBy) : null, at: decided.decidedAt } : null,
     preferences: prefOut(p, names),
   })
@@ -164,8 +165,8 @@ availabilityRoutes.get('/requests', async (c) => {
       note: r.note,
       createdAt: r.createdAt,
       current: availOut(current.find((a) => a.userId === u.id)),
-      requested: { days: r.days, weekMinutes: r.weekMinutes },
-      conflicts: await conflicts(db, u.id, { days: r.days, weekMinutes: r.weekMinutes }, store.timezone),
+      requested: { days: r.days.map(normalizeDay), weekMinutes: r.weekMinutes },
+      conflicts: await conflicts(db, u.id, { days: r.days.map(normalizeDay), weekMinutes: r.weekMinutes }, store.timezone),
     })
   }
   return c.json(out)

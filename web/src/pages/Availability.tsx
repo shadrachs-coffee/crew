@@ -5,6 +5,8 @@ import {
   DAY_NAMES,
   dayText,
   defaultAvailability,
+  defaultDay,
+  MAX_WINDOWS,
   defaultPreferences,
   POSITION_PREF_LABEL,
   TIME_PREF_HINT,
@@ -14,12 +16,13 @@ import {
   type Availability,
   type AvailabilityDay,
   type PositionPref,
+  type TimeWindow,
   type Preferences,
   type TimePref,
 } from '../../../shared/availability'
 import { api, useAction, useApi } from '../lib/api'
 import { fromTimeInput, toTimeInput } from '../lib/util'
-import { Button, cx, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Pill, PositionSwatch, Row, Textarea, toast } from '../ui/kit'
+import { Button, cx, ErrorNote, Field, IconButton, Input, Loading, Modal, PageHeader, Panel, Pill, PositionSwatch, Row, Textarea, toast } from '../ui/kit'
 
 interface MyAvailability {
   availability: (Availability & { setAt: string }) | null
@@ -153,58 +156,79 @@ export function CompareTable({ current, requested }: { current: Availability | n
 }
 
 function AvailabilityForm({ initial, askNote, submitLabel, onCancel, onDone }: { initial?: Availability; askNote?: boolean; submitLabel: string; onCancel?: () => void; onDone: () => void }) {
-  const [a, setA] = useState<Availability>(() => (initial ? structuredClone({ days: initial.days.map((d) => (d.on ? d : { ...d, from: 330, to: 1320, maxMinutes: 480 })), weekMinutes: initial.weekMinutes }) : defaultAvailability()))
+  // Days marked off keep a starter block so ticking them back on has sensible times.
+  const [a, setA] = useState<Availability>(() =>
+    initial ? structuredClone({ days: initial.days.map((d) => (d.on ? d : { ...defaultDay(), on: false })), weekMinutes: initial.weekMinutes }) : defaultAvailability(),
+  )
   const [note, setNote] = useState('')
   const [week, setWeek] = useState(hoursText(a.weekMinutes))
   const value: Availability = { ...a, weekMinutes: Math.round((Number(week) || 0) * 60) }
   const problems = validateAvailability(value)
   const save = useAction(() => (askNote ? api('/availability/me/requests', { body: { ...value, note } }) : api('/availability/me', { method: 'PUT', body: value })))
   const setDay = (i: number, patch: Partial<AvailabilityDay>) => setA({ ...a, days: a.days.map((d, j) => (j === i ? { ...d, ...patch } : d)) })
+  const setWindow = (i: number, k: number, patch: Partial<TimeWindow>) => setDay(i, { windows: a.days[i].windows.map((w, j) => (j === k ? { ...w, ...patch } : w)) })
+  const addWindow = (i: number) => {
+    const ws = a.days[i].windows
+    const last = ws[ws.length - 1]
+    if (last && last.to + 240 <= 24 * 60) {
+      // Room after the last block: suggest one starting 3 hours later.
+      const from = last.to + 180
+      return setDay(i, { windows: [...ws, { from, to: Math.max(from + 60, Math.min(22 * 60, 24 * 60)) }] })
+    }
+    // Otherwise split the last block with a gap in the middle, e.g. 5:30a–10p → 5:30a–10a and 1p–10p.
+    const q = (m: number) => Math.round(m / 15) * 15
+    const gapStart = last.from < 600 && last.to > 840 ? 600 : q((last.from + last.to) / 2 - 90)
+    const gapEnd = gapStart === 600 ? 780 : gapStart + 180
+    if (gapEnd + 60 > last.to || gapStart - 60 < last.from) return
+    setDay(i, { windows: [...ws.slice(0, -1), { from: last.from, to: gapStart }, { from: gapEnd, to: last.to }] })
+  }
   const [tried, setTried] = useState(false)
   const noteProblem = askNote && note.trim().length < 5 ? 'Add a short reason for your manager.' : null
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="overflow-x-auto">
-        <table className="w-full text-[13.5px]">
-          <thead className="text-left text-[11px] uppercase tracking-wide text-faint">
-            <tr>
-              <th className="py-1 font-medium">Day</th>
-              <th className="py-1 font-medium">Available</th>
-              <th className="py-1 font-medium">From</th>
-              <th className="py-1 font-medium">To</th>
-              <th className="py-1 font-medium">Max hours</th>
-            </tr>
-          </thead>
-          <tbody>
-            {DAY_NAMES.map((day, i) => {
-              const d = a.days[i]
-              return (
-                <tr key={day} className="border-t border-line">
-                  <td className="py-1.5 pr-2">{day}</td>
-                  <td className="py-1.5 pr-2">
-                    <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={d.on} onChange={(e) => setDay(i, { on: e.target.checked })} aria-label={`Available ${day}`} />
-                  </td>
-                  <td className="py-1.5 pr-2">
-                    <Input type="time" step={900} disabled={!d.on} value={toTimeInput(d.from)} onChange={(e) => setDay(i, { from: fromTimeInput(e.target.value) })} className="min-w-[7.5rem]" />
-                  </td>
-                  <td className="py-1.5 pr-2">
-                    <Input type="time" step={900} disabled={!d.on} value={toTimeInput(d.to)} onChange={(e) => setDay(i, { to: fromTimeInput(e.target.value) })} className="min-w-[7.5rem]" />
-                  </td>
-                  <td className="py-1.5">
-                    <Input type="number" min={1} max={12} step={0.5} disabled={!d.on} value={hoursText(d.maxMinutes)} onChange={(e) => setDay(i, { maxMinutes: Math.round((Number(e.target.value) || 0) * 60) })} className="w-20" />
-                  </td>
-                </tr>
-              )
-            })}
-            <tr className="border-t border-line text-faint">
-              <td className="py-1.5">Sunday</td>
-              <td colSpan={4} className="py-1.5">
-                Closed
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div className="text-[12.5px] text-muted">In class or busy part of the day? Use “Add time” to split the day, e.g. 5:30a–10a and 1p–10p.</div>
+      <div className="flex flex-col">
+        {DAY_NAMES.map((day, i) => {
+          const d = a.days[i]
+          return (
+            <div key={day} className="flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-line py-2.5 first:border-0">
+              <label className="flex w-32 shrink-0 cursor-pointer items-center gap-2 pt-1.5 text-[13.5px]">
+                <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={d.on} onChange={(e) => setDay(i, { on: e.target.checked })} aria-label={`Available ${day}`} />
+                {day}
+              </label>
+              {d.on ? (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    {d.windows.map((w, k) => (
+                      <div key={k} className="flex items-center gap-1.5">
+                        <Input type="time" step={900} aria-label={`${day} from`} value={toTimeInput(w.from)} onChange={(e) => setWindow(i, k, { from: fromTimeInput(e.target.value) })} className="w-[8.75rem]" />
+                        <span className="text-faint">to</span>
+                        <Input type="time" step={900} aria-label={`${day} to`} value={toTimeInput(w.to)} onChange={(e) => setWindow(i, k, { to: fromTimeInput(e.target.value) })} className="w-[8.75rem]" />
+                        {d.windows.length > 1 && <IconButton icon="x" label={`Remove this time on ${day}`} onClick={() => setDay(i, { windows: d.windows.filter((_, j) => j !== k) })} />}
+                      </div>
+                    ))}
+                    {d.windows.length < MAX_WINDOWS && (
+                      <button type="button" onClick={() => addWindow(i)} className="w-fit cursor-pointer text-[12.5px] text-accent hover:underline">
+                        + Add time
+                      </button>
+                    )}
+                  </div>
+                  <label className="ml-auto flex items-center gap-2 text-[12.5px] text-muted">
+                    Max hours
+                    <Input type="number" min={1} max={12} step={0.5} value={hoursText(d.maxMinutes)} onChange={(e) => setDay(i, { maxMinutes: Math.round((Number(e.target.value) || 0) * 60) })} className="w-20" />
+                  </label>
+                </>
+              ) : (
+                <span className="pt-1.5 text-[13px] text-faint">Unavailable</span>
+              )}
+            </div>
+          )
+        })}
+        <div className="flex gap-4 border-t border-line py-2.5 text-[13.5px] text-faint">
+          <span className="w-32 pl-6">Sunday</span>
+          <span>Closed</span>
+        </div>
       </div>
       <Field label="Hours I'd like per week">
         <Input type="number" min={1} max={60} step={1} value={week} onChange={(e) => setWeek(e.target.value)} className="w-28" />
