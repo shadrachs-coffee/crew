@@ -22,7 +22,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -216,6 +216,33 @@ for (const sh of shifts) {
       insert('pay_period_notices', { payday: payPeriod.payday, store_id: s.id, kind: 'late', detail: JSON.stringify({ finalized: !late, unapproved: late ? 6 : 0, needsFix: late && s.id === LATE_STORES[1] ? 1 : 0 }), at: due + 15 * 60_000 })
       if (late) insert('audit_log', { actor_id: null, store_id: s.id, action: 'late', entity: 'pay_period', entity_id: `${s.id}:${payPeriod.payday}`, before: null, after: JSON.stringify({ open: 'unapproved timesheets' }), reason: null, at: due + 15 * 60_000 })
     }
+}
+
+// ---- Availability and preferences ----
+// Most crew have availability set; one per store hasn't; one per store has a change waiting.
+{
+  const P = ['window', 'hot_bar', 'middle', 'line_buster', 'floater'] as const
+  const day = (on: boolean, from = 330, to = 1320, max = 480) => (on ? { on, from, to, maxMinutes: max } : { on: false, from: 0, to: 0, maxMinutes: 0 })
+  for (const s of stores) {
+    const team = storeTeams.get(s.id)!
+    const set = new Map<number, ReturnType<typeof day>[]>()
+    team.forEach((p, i) => {
+      if (i === 11) return // the newest trainee hasn't set availability yet
+      const student = i % 4 === 2 // students: afternoons on weekdays, all day Saturday
+      const days = [0, 1, 2, 3, 4, 5].map((d) => (student ? (d === 5 ? day(true, 360, 1260, 540) : day(d !== (i + s.id) % 5, 780, 1320, 480)) : day(d !== (i + s.id) % 6 || i === 0)))
+      const week = p.role === 'trainee' ? 24 : p.role === 'barista' || p.role === 'animal' ? 30 : 36
+      set.set(p.id, days)
+      insert('availability', { user_id: p.id, days: JSON.stringify(days), week_minutes: week * 60, set_at: addDays(today, -40 - ((i * 7 + s.id) % 60)), updated_at: now - 40 * 86_400_000 })
+      if (i % 3 !== 1) {
+        const positions = Object.fromEntries(P.map((x, k) => [x, (k + i + s.id) % 5 === 0 ? 'like' : (k * 2 + i) % 7 === 0 ? 'avoid' : 'ok']))
+        insert('preferences', { user_id: p.id, positions: JSON.stringify(positions), time: student ? 'pm' : i % 3 === 0 ? 'am' : 'any', updated_at: now - 10 * 86_400_000, updated_by: p.id })
+      }
+    })
+    // A barista asks to drop Tuesdays and cut back hours.
+    const asker = team[6]
+    const req = set.get(asker.id)!.map((d, k) => (k === 1 ? day(false) : d))
+    insert('availability_requests', { user_id: asker.id, store_id: s.id, days: JSON.stringify(req), week_minutes: 24 * 60, note: 'Starting a Tuesday night class in January, and need fewer hours.', status: 'pending', created_at: now - 26 * 3_600_000, decided_by: null, decided_at: null, decision_note: null })
+  }
 }
 
 // ---- Time off ----

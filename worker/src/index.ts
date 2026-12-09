@@ -11,6 +11,7 @@ import { adminRoutes, dashboardRoutes, importRoutes, meRoutes } from './routes/m
 import { weatherRoutes } from './routes/weather'
 import { hqRoutes } from './routes/hq'
 import { payPeriodJob, payPeriodRoutes } from './routes/payperiods'
+import { availabilityRoutes } from './routes/availability'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -52,6 +53,7 @@ app.route('/import', importRoutes)
 app.route('/weather', weatherRoutes)
 app.route('/hq', hqRoutes)
 app.route('/pay-periods', payPeriodRoutes)
+app.route('/availability', availabilityRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {

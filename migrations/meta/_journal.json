@@ -29,6 +29,13 @@
       "when": 1796853495202,
       "tag": "0003_pay_period_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796855308126,
+      "tag": "0004_availability_preferences",
+      "breakpoints": true
     }
   ]
 }

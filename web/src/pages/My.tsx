@@ -9,6 +9,7 @@ import { canHavePaidTimeOff } from '../../../shared/rules'
 import { weatherTip } from '../../../shared/weather'
 import { useForecast, WeatherLine } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
+import { Link } from 'wouter'
 
 type MyShift = Shift & { storeName: string; with: string[] }
 
@@ -30,6 +31,7 @@ export function MySchedulePage() {
   const { me } = useApp()
   const [week, setWeek] = useWeekParam()
   const q = useApi<MySchedule>(`/me/schedule?week=${week}`)
+  const avail = useApi<{ availability: unknown }>('/availability/me')
   const d = q.data
   const total = d?.shifts.reduce((a, s) => a + s.segments.reduce((b, x) => b + x.minutes, 0), 0) ?? 0
   const today = localToday()
@@ -56,6 +58,17 @@ export function MySchedulePage() {
           </div>
         }
       />
+      {avail.data && !avail.data.availability && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border border-line bg-surface p-3 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
+          <div>
+            <div className="font-medium">Set your availability</div>
+            <div className="text-muted">so your manager knows when you can work.</div>
+          </div>
+          <Link href="/my/availability" className="text-[13px] font-medium text-accent hover:underline">
+            Set availability
+          </Link>
+        </div>
+      )}
       {q.isLoading || !d ? (
         <Loading />
       ) : view === 'everyone' ? (

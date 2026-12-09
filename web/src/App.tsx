@@ -15,6 +15,7 @@ import { SettingsPage } from './pages/Settings'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
+import { MyAvailabilityPage } from './pages/Availability'
 
 // ---------------------------------------------------------------------------
 // Session + selected store
@@ -90,6 +91,7 @@ function Authed() {
       <Shell>
         <Switch>
           <Route path="/">{ctx.isOverseer ? <Redirect to="/regional" /> : ctx.isManager ? <Redirect to="/dashboard" /> : ctx.me.hq.member ? <Redirect to="/hq" /> : <Redirect to="/my" />}</Route>
+          {!ctx.me.hq.member && ctx.me.user.storeId != null && <Route path="/my/availability" component={MyAvailabilityPage} />}
           {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
           {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
@@ -179,6 +181,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
       items: [
         { href: '/my', label: 'My schedule', icon: 'calendar', mobile: !isManager },
         { href: '/my/time-off', label: 'My time off', icon: 'plane', mobile: !isManager },
+        { href: '/my/availability', label: 'Availability', icon: 'clock' },
         { href: '/my/hours', label: 'My hours', icon: 'clock', mobile: !isManager },
       ],
     })

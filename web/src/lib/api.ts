@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import type { Access, Position, PunchType, Role, Settings } from '../../../shared/constants'
+import type { Availability, Preferences } from '../../../shared/availability'
 
 export class ApiError extends Error {
   constructor(
@@ -97,6 +98,9 @@ export interface SchedulePayload {
   people: { id: number; name: string; firstName: string; role: Role | null }[]
   shifts: Shift[]
   timeOff: { id: number; userId: number; startDate: string; endDate: string; status: 'approved' | 'pending'; type: string }[]
+  availability: Record<number, (Availability & { setAt: string }) | null>
+  preferences: Record<number, Preferences>
+  pendingUserIds: number[]
 }
 
 export interface Person {

@@ -247,3 +247,47 @@ export const payPeriodNotices = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.payday, t.storeId, t.kind] })],
 )
+
+/** Each person's weekly availability (Mon–Sat). Set once by the employee; later changes go through availabilityRequests. */
+export const availability = sqliteTable('availability', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  days: text('days', { mode: 'json' }).notNull().$type<import('../../../shared/availability').AvailabilityDay[]>(), // 6 entries, Mon–Sat
+  weekMinutes: integer('week_minutes').notNull(), // hours they'd like per week
+  setAt: text('set_at').notNull(), // date it was set or last approved
+  updatedAt: integer('updated_at').notNull(),
+})
+
+export const availabilityRequests = sqliteTable(
+  'availability_requests',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    days: text('days', { mode: 'json' }).notNull().$type<import('../../../shared/availability').AvailabilityDay[]>(),
+    weekMinutes: integer('week_minutes').notNull(),
+    note: text('note').notNull(),
+    status: text('status', { enum: ['pending', 'approved', 'denied', 'withdrawn'] }).notNull(),
+    createdAt: integer('created_at').notNull(),
+    decidedBy: integer('decided_by').references(() => users.id),
+    decidedAt: integer('decided_at'),
+    decisionNote: text('decision_note'),
+  },
+  (t) => [index('availability_requests_store_idx').on(t.storeId, t.status), index('availability_requests_user_idx').on(t.userId)],
+)
+
+/** Position and shift-time preferences. Anyone can change their own any time; managers can too. Not guarantees. */
+export const preferences = sqliteTable('preferences', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  positions: text('positions', { mode: 'json' }).notNull().$type<Record<string, import('../../../shared/availability').PositionPref>>(),
+  time: text('time', { enum: ['am', 'pm', 'any'] }).notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  updatedBy: integer('updated_by').references(() => users.id),
+})

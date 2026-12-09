@@ -8,6 +8,8 @@ import { fromTimeInput, toTimeInput, useWeekParam } from '../lib/util'
 import { Button, cx, ErrorNote, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Pill, PositionLegend, PositionSwatch, SegmentBar, Select, toast, Textarea } from '../ui/kit'
 import { useForecast, WeatherCompact } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
+import { availabilityWarnings, dayFor, dayText, DAY_NAMES, POSITION_PREF_LABEL, preferenceSummary } from '../../../shared/availability'
+import { weekdayIndex } from '../../../shared/dates'
 
 export function SchedulePage() {
   const { store } = useApp()
@@ -118,20 +120,26 @@ export function SchedulePage() {
           <tbody>
             {people.map((p) => {
               const mins = hours.get(p.id) ?? 0
+              const wants = d.availability[p.id]?.weekMinutes
               const over = mins > d.overtimeMinutes
+              const overWanted = wants != null && mins > wants
               return (
                 <tr key={p.id} className="border-b border-line last:border-b-0">
                   <td className="sticky left-0 z-10 bg-surface px-3 py-2 align-top">
                     <div className="truncate text-[14px] font-medium">{p.name}</div>
                     <div className="text-[12px] text-muted">{p.role ? ROLE_LABEL[p.role] : '—'}</div>
+                    {d.preferences[p.id] && preferenceSummary(d.preferences[p.id]) !== 'No strong preferences' && <div className="mt-0.5 max-w-44 truncate text-[11px] text-faint" title={preferenceSummary(d.preferences[p.id])}>{preferenceSummary(d.preferences[p.id])}</div>}
                   </td>
                   {d.days.map((day) => {
                     const shifts = d.shifts.filter((s) => s.userId === p.id && s.date === day)
                     const off = offOn(p.id, day)
+                    const avail = d.availability[p.id]
+                    const unavailable = !!avail && !dayFor(avail, day)?.on
                     return (
                       <td key={day} className={cx('min-w-[118px] px-1.5 py-1.5 align-top', day === d.today && 'bg-sunken/60')}>
                         <div className="flex flex-col gap-1">
                           {off && <Pill status={off.status === 'approved' ? 'inert' : 'pending'}>{off.status === 'approved' ? 'Time off' : 'Requested off'}</Pill>}
+                          {!off && unavailable && <span className="text-[11.5px] font-medium text-accent">Unavailable</span>}
                           {shifts.map((s) => (
                             <ShiftChip key={s.id} shift={s} onClick={() => d.editable && setEditing({ shift: s })} />
                           ))}
@@ -150,8 +158,11 @@ export function SchedulePage() {
                     )
                   })}
                   <td className="px-3 py-2 text-right align-top">
-                    <div className={cx('text-[14px] font-medium tabular-nums', over && 'text-accent')}>{fmtDuration(mins)}</div>
+                    <div className={cx('text-[14px] font-medium tabular-nums', (over || overWanted) && 'text-accent')} title={overWanted && !over ? 'Over their requested weekly hours' : undefined}>
+                      {fmtDuration(mins)}
+                    </div>
                     {over && <div className="text-[11px] text-accent">Over {d.overtimeMinutes / 60}h</div>}
+                    <div className="text-[11px] text-faint">{wants != null ? `wants ${fmtDuration(wants)}` : 'no availability'}</div>
                   </td>
                 </tr>
               )
@@ -275,6 +286,15 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   const localError =
     !(total > 0) ? 'End time must be after start time.' : total > data.maxShiftMinutes ? `Shifts can’t be longer than ${data.maxShiftMinutes / 60} hours.` : segments.some((x) => x.minutes <= 0) ? 'Each position needs some time.' : null
   const off = data.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
+  const person = data.people.find((p) => p.id === userId)
+  const avail = data.availability[userId] ?? null
+  const prefs = data.preferences[userId] ?? null
+  const warnings = total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []
+  const avoided = prefs ? segments.filter((x) => prefs.positions[x.position] === 'avoid').map((x) => POSITION_LABEL[x.position]) : []
+  // Availability is a soft rule: warn once, then save on the second press.
+  const [warned, setWarned] = useState('')
+  const warnKey = warnings.join('|')
+  const needsConfirm = warnings.length > 0 && warned !== warnKey
 
   return (
     <Modal
@@ -289,8 +309,8 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
             </Button>
           )}
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={save.isPending} disabled={!!localError} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
-            {s ? 'Save' : 'Add shift'}
+          <Button variant="primary" loading={save.isPending} disabled={!!localError} onClick={() => (needsConfirm ? setWarned(warnKey) : save.mutate(undefined, { onSuccess: onClose }))}>
+            {warnings.length && !needsConfirm ? 'Schedule anyway' : s ? 'Save' : 'Add shift'}
           </Button>
         </>
       }
@@ -323,6 +343,18 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
           </Field>
         </div>
         {off && <Pill status={off.status === 'approved' ? 'warning' : 'pending'}>{off.status === 'approved' ? 'Has approved time off this day' : 'Has requested this day off'}</Pill>}
+        {person && (
+          <div className="-mt-1 flex flex-col gap-0.5 text-[12.5px] text-muted">
+            <span>{avail ? `${person.firstName}'s ${DAY_NAMES[weekdayIndex(date)]} availability: ${dayText(dayFor(avail, date))}` : `${person.firstName} hasn't set availability yet.`}</span>
+            {prefs && <span>Preferences: {preferenceSummary(prefs)}</span>}
+            {avoided.length > 0 && <span className="text-accent">{person.firstName} would {POSITION_PREF_LABEL.avoid.toLowerCase()} work {avoided.join(', ')}.</span>}
+          </div>
+        )}
+        {warned === warnKey && warnings.length > 0 && (
+          <div className="border border-line p-2.5 text-[12.5px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
+            {warnings.join(' ')} Press Schedule anyway to keep it.
+          </div>
+        )}
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">

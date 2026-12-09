@@ -95,6 +95,9 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Hard rules: no overlapping shifts, no shifts on approved time off, 12-hour max per shift.
 - Shifts may start before opening and end after closing (prep and cleanup). Exact limits TBD.
 
+- **Availability** (Me → Availability): each person's weekly Mon–Sat window, max hours per day, and hours wanted per week. Set once directly; later changes are requests the store manager approves or denies (deny needs a note). Scheduling outside availability is a soft warning, not a block.
+- **Position & shift preferences:** Favorite / Fine / Rather not per position, plus mornings / evenings / no preference. Employees or managers change them any time; shown on the schedule and team list. Not guarantees.
+
 ### 4. Time off
 - Request types: **paid** and **unpaid**. Only **Store Managers and above** (Regional Managers, Admins/HQ) can take paid time off; everyone else requests unpaid. Enforced by the API.
 - Employees request; the **store manager** approves or denies.

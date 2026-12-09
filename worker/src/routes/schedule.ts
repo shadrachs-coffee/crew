@@ -5,6 +5,7 @@ import { audit, body, displayName, fail, intParam, loadSettings, requireManager,
 import { notify } from '../lib/sms'
 import { addDays, fmtWeek, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { lastSchedulableDate, validateShift, type Segment } from '../../../shared/rules'
+import { storeAvailability } from './availability'
 
 type Store = typeof schema.stores.$inferSelect
 type ShiftRow = typeof schema.shifts.$inferSelect
@@ -103,6 +104,7 @@ scheduleRoutes.get('/', async (c) => {
     overtimeMinutes: settings.scheduling.weeklyOvertimeMinutes,
     maxShiftMinutes: settings.scheduling.maxShiftMinutes,
     people: people.map((p) => ({ id: p.id, name: displayName(p), firstName: p.firstName, role: p.role })),
+    ...(await storeAvailability(db, storeId)),
     shifts: shifts.map((s) => shiftOut(s, store.timezone)),
     timeOff: timeOff.map((t) => ({ id: t.id, userId: t.userId, startDate: t.startDate, endDate: t.endDate, status: t.status, type: t.type })),
   })
