@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '../shared/constants'
-import { deadlinePhase, isPayday, lastEndedPeriod, locationStatus, periodContaining, periodForPayday, type PersonWeek } from '../shared/payroll'
+import { deadlinePhase, estimatedPay, isPayday, lastEndedPeriod, locationStatus, periodContaining, periodForPayday, type PersonWeek } from '../shared/payroll'
 
 const s = DEFAULT_SETTINGS.payroll
 
@@ -53,5 +53,12 @@ describe('locationStatus', () => {
   it('Headquarters is done when nothing is left open, approved or not', () => {
     expect(locationStatus([[w(600, false), w(500, false)]], false)).toMatchObject({ finalized: true, unapproved: 2 })
     expect(locationStatus([[w(600, false, true)]], false).finalized).toBe(false)
+  })
+})
+
+describe('estimatedPay', () => {
+  it('pays overtime at time and a half', () => {
+    expect(estimatedPay(45 * 60, 5 * 60, 1500)).toBe(40 * 1500 + 5 * 2250)
+    expect(estimatedPay(600, 0, null)).toBeNull()
   })
 })

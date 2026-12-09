@@ -109,7 +109,7 @@ Role (job title) and access level are separate fields. For example, an Admin may
   - Everyone else: review every 180 days, raise-eligible every 365 days
   - Show as "due" 14 days ahead
 - Follow-ups: employee, note, due date, done.
-- **Wages are visible to Store Managers (their store), Regional Managers (their stores), and Admins only.**
+- **Wages are visible to Store Managers (their store), Regional Managers (their stores), Admins, and the accountant (Corey, the HQ timesheet approver) in the payroll report only.**
 
 ### 6. Raise & promotion approvals
 - Store Managers **cannot** change wages or roles directly. They submit a **recommendation**: new role and/or new wage, plus a required note.

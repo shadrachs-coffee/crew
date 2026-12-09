@@ -1,11 +1,11 @@
 import { Hono } from 'hono'
 import { and, eq, inArray } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { allStores, audit, displayName, fail, loadSettings, type AppEnv, type CurrentUser, type DB, type Env } from '../lib/core'
+import { allStores, audit, displayName, fail, loadSettings, usersByIds, type AppEnv, type CurrentUser, type DB, type Env } from '../lib/core'
 import { notify } from '../lib/sms'
 import type { Settings } from '../../../shared/constants'
 import { fmtDate, fmtMinutesOfDay, isValidDate, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
-import { deadlinePhase, isPayday, lastEndedPeriod, locationStatus, periodContaining, periodForPayday, type PayPeriod, type PersonWeek } from '../../../shared/payroll'
+import { deadlinePhase, estimatedPay, isPayday, lastEndedPeriod, locationStatus, periodContaining, periodForPayday, type PayPeriod, type PersonWeek } from '../../../shared/payroll'
 import { overtimeMinutes } from '../../../shared/rules'
 import { buildTimesheet } from './timeclock'
 import { hqStore, hqTimesheet } from './hq'
@@ -18,6 +18,8 @@ export interface PersonLine {
   weeks: { weekStart: string; workedMinutes: number; overtimeMinutes: number; approved: boolean; needsFix: boolean }[]
   totalMinutes: number
   overtimeMinutes: number
+  wageCents: number | null
+  estimatedPayCents: number | null // regular hours at the wage + overtime at time and a half, before deductions
 }
 
 /** Hours for one location across the period, per person and week. */
@@ -38,13 +40,17 @@ async function locationLines(db: DB, store: Store, p: PayPeriod, settings: Setti
       for (const r of ts.rows) if (r.active || r.workedMinutes > 0) put(r.userId, r.name, week, { workedMinutes: r.sessions.filter((x) => !x.missed).reduce((a, x) => a + x.workedMinutes, 0), approved: !!r.approved, approvedAt: r.approved?.at ?? null, needsFix: r.needsFix })
     }
   }
+  const wages = new Map((await usersByIds(db, [...byUser.keys()])).map((u) => [u.id, u.wageCents]))
   const people: PersonLine[] = [...byUser.entries()]
     .map(([userId, e]) => {
       const weeks = p.weeks.map((weekStart) => {
         const w = e.weeks.get(weekStart)
         return { weekStart, workedMinutes: w?.workedMinutes ?? 0, overtimeMinutes: w?.overtimeMinutes ?? 0, approved: w?.approved ?? false, needsFix: w?.needsFix ?? false }
       })
-      return { userId, name: e.name, weeks, totalMinutes: weeks.reduce((a, w) => a + w.workedMinutes, 0), overtimeMinutes: weeks.reduce((a, w) => a + w.overtimeMinutes, 0) }
+      const totalMinutes = weeks.reduce((a, w) => a + w.workedMinutes, 0)
+      const ot = weeks.reduce((a, w) => a + w.overtimeMinutes, 0)
+      const wageCents = wages.get(userId) ?? null
+      return { userId, name: e.name, weeks, totalMinutes, overtimeMinutes: ot, wageCents, estimatedPayCents: estimatedPay(totalMinutes, ot, wageCents) }
     })
     .filter((l) => l.totalMinutes > 0 || l.weeks.some((w) => w.needsFix))
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -88,13 +94,14 @@ async function periodReport(db: DB, p: PayPeriod, stores: Store[], settings: Set
       lateLoggedAt: late?.at ?? null,
       totalMinutes: people.reduce((a, l) => a + l.totalMinutes, 0),
       overtimeMinutes: people.reduce((a, l) => a + l.overtimeMinutes, 0),
+      estimatedPayCents: people.reduce((a, l) => a + (l.estimatedPayCents ?? 0), 0),
       people,
     })
   }
   return locations
 }
 
-/** Which locations this person may see in pay-period reports. */
+/** Which locations this person may see in pay-period reports. Everyone in scope may also see those locations' wages (managers, regionals, admins, and the accountant). */
 async function scope(db: DB, user: CurrentUser, settings: Settings) {
   const stores = await allStores(db)
   const hq = await hqStore(db)
@@ -143,18 +150,19 @@ payPeriodRoutes.get('/report.csv', async (c) => {
   const p = periodParam(c.req.query('payday'), settings, tz)
   const locations = await periodReport(db, p, stores, settings)
   const h = (m: number) => (m / 60).toFixed(2)
+  const money = (c: number | null) => (c == null ? '' : (c / 100).toFixed(2))
   const cell = (v: unknown) => {
     const s = v == null ? '' : String(v)
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const lines = [
-    ['Location', 'Location Status', 'Employee ID', 'Name', ...p.weeks.flatMap((w) => [`Week of ${w} Hours`, `Week of ${w} Approved`]), 'Regular Hours', 'Overtime Hours', 'Total Hours', 'Missing Clock-out'].join(','),
+    ['Location', 'Location Status', 'Employee ID', 'Name', ...p.weeks.flatMap((w) => [`Week of ${w} Hours`, `Week of ${w} Approved`]), 'Regular Hours', 'Overtime Hours', 'Total Hours', 'Hourly Wage', 'Estimated Gross Pay', 'Missing Clock-out'].join(','),
   ]
   for (const l of locations) {
     const st = l.finalized ? (l.late ? 'Finalized late' : 'Finalized') : l.late ? 'Late' : 'Open'
     for (const r of l.people)
       lines.push(
-        [l.name, st, r.userId, r.name, ...r.weeks.flatMap((w) => [h(w.workedMinutes), w.approved ? 'Yes' : 'No']), h(r.totalMinutes - r.overtimeMinutes), h(r.overtimeMinutes), h(r.totalMinutes), r.weeks.some((w) => w.needsFix) ? 'Yes' : '']
+        [l.name, st, r.userId, r.name, ...r.weeks.flatMap((w) => [h(w.workedMinutes), w.approved ? 'Yes' : 'No']), h(r.totalMinutes - r.overtimeMinutes), h(r.overtimeMinutes), h(r.totalMinutes), money(r.wageCents), money(r.estimatedPayCents), r.weeks.some((w) => w.needsFix) ? 'Yes' : '']
           .map(cell)
           .join(','),
       )

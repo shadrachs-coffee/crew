@@ -19,6 +19,8 @@ interface PersonLine {
   weeks: { weekStart: string; workedMinutes: number; overtimeMinutes: number; approved: boolean; needsFix: boolean }[]
   totalMinutes: number
   overtimeMinutes: number
+  wageCents: number | null
+  estimatedPayCents: number | null
 }
 interface Loc {
   storeId: number
@@ -35,6 +37,7 @@ interface Loc {
   lateLoggedAt: number | null
   totalMinutes: number
   overtimeMinutes: number
+  estimatedPayCents: number
   people: PersonLine[]
 }
 export interface PayReport {
@@ -47,6 +50,8 @@ export interface PayReport {
 }
 
 
+
+const money = (c: number | null) => (c == null ? '—' : '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
 export const dueText = (p: PayPeriod) => `${fmtDate(p.deadlineDate, true)} at ${fmtMinutesOfDay(p.deadlineMinutes)}`
 export const rangeText = (p: PayPeriod) => `${fmtDate(p.start)} – ${fmtDate(p.end)}`
@@ -102,11 +107,12 @@ export function PayrollReportPage() {
         }
       />
 
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Finalized" value={`${done.length} of ${d.locations.length}`} sub={pastDue ? 'Deadline passed' : `Due ${dueText(p)}`} />
         <Stat label={pastDue ? 'Late' : 'Still open'} value={pastDue ? d.locations.filter((l) => l.late).length : d.locations.length - done.length} attention={late.length > 0} sub={pastDue ? 'Logged and sent to regionals' : undefined} />
         <Stat label="Total hours" value={fmtDuration(total)} />
         <Stat label="Overtime" value={fmtDuration(ot)} attention={ot > 0} />
+        <Stat label="Estimated gross pay" value={money(d.locations.reduce((a, l) => a + l.estimatedPayCents, 0))} sub="Before taxes and deductions" />
       </div>
 
       {d.locations.length === 0 ? (
@@ -150,6 +156,8 @@ export function PayrollReportPage() {
                             ))}
                             <th className="py-1 text-right font-normal">Overtime</th>
                             <th className="py-1 text-right font-normal">Total</th>
+                            <th className="py-1 text-right font-normal">Wage</th>
+                            <th className="py-1 text-right font-normal">Est. pay</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -164,6 +172,8 @@ export function PayrollReportPage() {
                               ))}
                               <td className="py-1.5 text-right">{r.overtimeMinutes ? fmtDuration(r.overtimeMinutes) : '—'}</td>
                               <td className="py-1.5 text-right font-medium">{fmtDuration(r.totalMinutes)}</td>
+                              <td className="py-1.5 text-right">{money(r.wageCents)}</td>
+                              <td className="py-1.5 text-right">{money(r.estimatedPayCents)}</td>
                             </tr>
                           ))}
                         </tbody>

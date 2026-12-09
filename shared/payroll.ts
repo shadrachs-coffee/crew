@@ -85,3 +85,9 @@ export function locationStatus(people: PersonWeek[][], requireApproval = true): 
     needsFix,
   }
 }
+
+/** Gross pay before deductions: regular hours at the wage, overtime at time and a half. Null without a wage. */
+export function estimatedPay(totalMinutes: number, overtimeMinutes: number, wageCents: number | null): number | null {
+  if (wageCents == null) return null
+  return Math.round(((totalMinutes - overtimeMinutes) * wageCents + overtimeMinutes * wageCents * 1.5) / 60)
+}
