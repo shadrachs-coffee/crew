@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import { and, eq, gt } from 'drizzle-orm'
+import { and, eq, gt, inArray, type SQL } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { body, fail, randomToken, sha256, type AppEnv, type CurrentUser, type Ctx, type DB } from '../lib/core'
 import { checkVerification, startVerification } from '../lib/sms'
@@ -106,12 +106,13 @@ authRoutes.get('/mode', (c) => c.json({ mode: c.env.AUTH_MODE }))
 authRoutes.get('/demo-accounts', async (c) => {
   if (c.env.AUTH_MODE !== 'demo') return c.json([])
   const db = c.get('db')
-  const pick = async (where: ReturnType<typeof eq>) => db.query.users.findFirst({ where: and(where, eq(schema.users.active, true)), orderBy: schema.users.id })
+  const pick = async (where: SQL | undefined) => db.query.users.findFirst({ where: and(where, eq(schema.users.active, true)), orderBy: schema.users.id })
   const rows = [
     ['Admin', await pick(eq(schema.users.access, 'admin'))],
     ['Regional Manager', await pick(eq(schema.users.access, 'regional'))],
     ['Store Manager', await pick(eq(schema.users.access, 'manager'))],
     ['Crew', await pick(eq(schema.users.role, 'barista'))],
+    ['Headquarters', await pick(and(eq(schema.users.access, 'crew'), inArray(schema.users.storeId, db.select({ id: schema.stores.id }).from(schema.stores).where(eq(schema.stores.kind, 'hq')))))],
   ] as const
   return c.json(rows.filter(([, u]) => u).map(([label, u]) => ({ label, name: `${u!.firstName} ${u!.lastName}`, phone: u!.phone })))
 })

@@ -45,10 +45,12 @@ If a choice here turns out to be a poor fit, explain why and propose an alternat
 ### Access levels
 | Access | Who | Sees |
 |---|---|---|
-| **Admin** | Robby Myers, Corey Smith, Dustin Laster, Larry Billing, Nathan Maddox, Caroline Hockle | Everything, all stores |
-| **Regional Manager** | Assigned per store (see `docs/stores.md`) | Only their assigned stores |
+| **Admin** | Robby Myers, Dustin Laster, Larry Billing | Everything, all stores, including HQ timesheets |
+| **Regional Manager** | Nathan Maddox (all stores, for now) | Only their assigned stores |
 | **Store Manager** | The person with the Manager role at a store | Only their store |
 | **Crew** | Everyone else | Their own schedule, time off, and punches |
+
+**Headquarters** is a location (`stores.kind = 'hq'`, Jonesboro, AR), not a store: no schedule, no regional, no tablet. The admins, Nathan, Corey Smith and Caroline Hockle work there. HQ staff who aren't admins (Corey, Caroline) see only **My week** (clock in/out, notes) and **Time off** (recorded, auto-approved, paid or unpaid). Corey, the accountant, also approves HQ timesheets (`settings.hq.timesheetApproverId`).
 
 ### Employee roles (job titles)
 In order of seniority:
@@ -174,7 +176,7 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 3. **Paid time off policy:** who earns it is settled (Store Managers and above). Still open: how much, carryover, and whether payroll already tracks balances.
 4. **Overtime:** confirm over 40 hours/week; whether to warn before someone reaches it.
 5. **Payroll provider, pay period, and export format.**
-6. **Regional assignments** for each store.
+6. **Regional assignments** for each store. For now Nathan Maddox oversees all of them.
 7. **Admin approval:** do Regional Managers' wage/role changes need Admin approval?
 8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?
 9. **Shift limits around opening hours:** how early before opening and how late after closing.

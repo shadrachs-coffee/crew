@@ -252,6 +252,19 @@ hqRoutes.post('/time-off', async (c) => {
   return c.json(row)
 })
 
+/** My time off: upcoming first, then the last 90 days. */
+hqRoutes.get('/time-off', async (c) => {
+  const { db, user, hq } = await requireHqMember(c)
+  const today = todayIn(hq.timezone, Date.now())
+  const rows = await db
+    .select()
+    .from(schema.timeOff)
+    .where(and(eq(schema.timeOff.userId, user.id), eq(schema.timeOff.storeId, hq.id), eq(schema.timeOff.status, 'approved'), gte(schema.timeOff.endDate, addDays(today, -90))))
+    .orderBy(asc(schema.timeOff.startDate))
+  const out = rows.map((r) => ({ id: r.id, startDate: r.startDate, endDate: r.endDate, type: r.type, note: r.note, days: Math.round((Date.parse(r.endDate) - Date.parse(r.startDate)) / 86_400_000) + 1 }))
+  return c.json({ today, upcoming: out.filter((r) => r.endDate >= today), past: out.filter((r) => r.endDate < today).reverse() })
+})
+
 hqRoutes.post('/time-off/:id/cancel', async (c) => {
   const { db, user, hq } = await requireHqMember(c)
   const id = intParam(c.req.param('id'))
@@ -272,8 +285,8 @@ async function requireHqTimesheets(c: Ctx) {
   const hq = (await hqStore(db)) ?? fail(404, 'There is no Headquarters yet.')
   const settings = await loadSettings(db)
   const approverId = settings.hq.timesheetApproverId
-  // Only the accountant who approves HQ hours sees them. Other admins don't.
-  if (approverId == null || user.id !== approverId) fail(403, 'Only the HQ timesheet approver can see this.')
+  // Admins see everything; the accountant who approves HQ hours sees them too.
+  if (user.access !== 'admin' && (approverId == null || user.id !== approverId)) fail(403, 'Only admins and the HQ timesheet approver can see this.')
   return { db, user, hq, settings, canApprove: user.id === approverId, approverId }
 }
 

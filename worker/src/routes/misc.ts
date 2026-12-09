@@ -42,7 +42,7 @@ meRoutes.get('/', async (c) => {
     user: { ...user, phone: me.phone, role: me.role, hasPin: !!me.pinHash },
     managedStores: stores.filter((s) => managed.includes(s.id)),
     homeStore: atHq ? hq : (stores.find((s) => s.id === user.storeId) ?? null),
-    hq: { member: atHq, approver: !!hq && settings.hq.timesheetApproverId === user.id, canSeeTimesheets: !!hq && settings.hq.timesheetApproverId === user.id },
+    hq: { member: atHq, approver: !!hq && settings.hq.timesheetApproverId === user.id, canSeeTimesheets: !!hq && (user.access === 'admin' || settings.hq.timesheetApproverId === user.id) },
     canSeeReportCards: canSeeReportCards(user, settings),
     authMode: c.env.AUTH_MODE,
   })

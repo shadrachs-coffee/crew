@@ -13,7 +13,7 @@ import { TeamPage } from './pages/Team'
 import { ApprovalsPage, RegionalPage } from './pages/Regional'
 import { SettingsPage } from './pages/Settings'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
-import { HqTimesheetsPage, HqWeekPage } from './pages/Hq'
+import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 
 // ---------------------------------------------------------------------------
 // Session + selected store
@@ -90,6 +90,7 @@ function Authed() {
         <Switch>
           <Route path="/">{ctx.isOverseer ? <Redirect to="/regional" /> : ctx.isManager ? <Redirect to="/dashboard" /> : ctx.me.hq.member ? <Redirect to="/hq" /> : <Redirect to="/my" />}</Route>
           {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
+          {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
           <Route path="/my" component={MySchedulePage} />
           <Route path="/my/time-off" component={MyTimeOffPage} />
@@ -163,7 +164,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
     sections.push({
       title: 'Headquarters',
       items: [
-        ...(me.hq.member ? [{ href: '/hq', label: 'My week', icon: 'clock', mobile: true }] : []),
+        ...(me.hq.member ? [{ href: '/hq', label: 'My week', icon: 'clock', mobile: true }, { href: '/hq/time-off', label: 'Time off', icon: 'plane', mobile: true }] : []),
         ...(me.hq.canSeeTimesheets ? [{ href: '/hq/timesheets', label: 'HQ timesheets', icon: 'file' }] : []),
       ],
     })

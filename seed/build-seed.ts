@@ -1,4 +1,4 @@
-// Builds seed/seed.sql: the 15 stores from docs/stores.md, the six admins, SAMPLE regionals and crews,
+// Builds seed/seed.sql: the 15 stores from docs/stores.md, Headquarters (3 admins, 2 staff, 1 regional) and SAMPLE crews,
 // and a live-looking current week (shifts, punches, time off) relative to today.
 //
 //   PIN_PEPPER=... npm run seed:build     (the pepper must match the Worker's PIN_PEPPER)
@@ -71,22 +71,15 @@ function addPerson(p: Omit<Person, 'id'>, extra: Record<string, unknown> = {}) {
   return person
 }
 
-// Admins (from CLAUDE.md). Phone numbers are placeholders; update them in Team → Admins before switching on real texts.
-for (const [first, last] of [['Robby', 'Myers'], ['Corey', 'Smith'], ['Dustin', 'Laster'], ['Larry', 'Billing'], ['Nathan', 'Maddox'], ['Caroline', 'Hockle']])
-  addPerson({ first, last, role: null, access: 'admin', storeId: HQ_ID, wage: null, hire: null, pin: null })
+// Headquarters (from CLAUDE.md). Phone numbers are placeholders; update them in Team before switching on real texts.
+// Three admins, two HQ staff (Corey is the accountant), and Nathan, the Regional Manager over every store.
+for (const [first, last, access] of [['Robby', 'Myers', 'admin'], ['Corey', 'Smith', 'crew'], ['Dustin', 'Laster', 'admin'], ['Larry', 'Billing', 'admin'], ['Nathan', 'Maddox', 'regional'], ['Caroline', 'Hockle', 'crew']] as const) {
+  const p = addPerson({ first, last, role: null, access, storeId: HQ_ID, wage: null, hire: null, pin: null })
+  if (access === 'regional') for (const s of stores) insert('regional_stores', { user_id: p.id, store_id: s.id })
+}
 // Corey (accountant) approves Headquarters timesheets.
 insert('settings', { key: 'hq', value: JSON.stringify({ timesheetApproverId: people.find((p) => p.first === 'Corey')!.id }) })
 
-// SAMPLE regional managers (open question 6: real assignments TBD).
-const regionals: [string, string, number[]][] = [
-  ['Dana', 'Brooks', [1, 3, 7, 11, 12, 14]],
-  ['Marcus', 'Hale', [2, 4, 6, 10, 15]],
-  ['Tasha', 'Reed', [5, 8, 9, 13]],
-]
-for (const [first, last, ids] of regionals) {
-  const p = addPerson({ first, last, role: null, access: 'regional', storeId: null, wage: null, hire: '2021-03-01', pin: null })
-  for (const sid of ids) insert('regional_stores', { user_id: p.id, store_id: sid })
-}
 
 const FIRST = ['Ava', 'Liam', 'Mia', 'Noah', 'Sofia', 'Ethan', 'Isabella', 'Lucas', 'Harper', 'Wyatt', 'Zoe', 'Logan', 'Lily', 'Caleb', 'Abigail', 'Owen', 'Ella', 'Jackson', 'Chloe', 'Levi', 'Grace', 'Eli', 'Avery', 'Carter', 'Nora', 'Hudson', 'Riley', 'Asher', 'Layla', 'Jaxon', 'Aubrey', 'Brooks', 'Addison', 'Grayson', 'Stella', 'Cooper', 'Hazel', 'Ryder', 'Violet', 'Jace']
 const LAST = ['Martinez', 'Johnson', 'Patel', 'Williams', 'Nguyen', 'Brown', 'Garcia', 'Davis', 'Wilson', 'Mitchell', 'Roberts', 'Moore', 'Campbell', 'Turner', 'Harris', 'Parker', 'Evans', 'Collins', 'Stewart', 'Morris', 'Rogers', 'Reed', 'Cook', 'Bell', 'Murphy', 'Bailey', 'Rivera', 'Cooper', 'Howard', 'Ward', 'Cox', 'Gray', 'James', 'Watson', 'Brooks', 'Kelly', 'Sanders', 'Price', 'Bennett', 'Wood']
@@ -215,7 +208,7 @@ for (const s of stores) {
 
 // ---- Headquarters: clocked days so far this week, a day added later, notes, and time off ----
 {
-  const admins = people.filter((p) => p.access === 'admin')
+  const admins = people.filter((p) => p.storeId === HQ_ID)
   const HQ_LAT = 35.842
   const HQ_LON = -90.704
   let n = 0

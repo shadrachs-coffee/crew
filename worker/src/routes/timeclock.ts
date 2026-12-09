@@ -27,12 +27,15 @@ import { addDays, fmtDate, fmtTimeIn, isValidDate, mondayOf, todayIn, utcToZoned
 import { allowedActions, buildSessions, clockState, isMissedPunch, isValidPin, overtimeMinutes, shiftMinutes, type WorkSession } from '../../../shared/rules'
 
 
-/** Manager access to a store, except Headquarters hours: only the HQ approver (the accountant) sees or changes those. */
+/** Manager access to a store. Headquarters has no manager: admins and the HQ approver (the accountant) handle its hours. */
 async function requireStore(c: Ctx, storeId: number) {
   const user = c.get('user')
-  requireManager(user, storeId)
   const store = await c.get('db').query.stores.findFirst({ where: eq(schema.stores.id, storeId) })
-  if (store?.kind === 'hq' && (await loadSettings(c.get('db'))).hq.timesheetApproverId !== user.id) fail(403, 'Only the HQ timesheet approver can see Headquarters hours.')
+  if (store?.kind === 'hq') {
+    if (user.access !== 'admin' && (await loadSettings(c.get('db'))).hq.timesheetApproverId !== user.id) fail(403, 'Only admins and the HQ timesheet approver can see Headquarters hours.')
+    return
+  }
+  requireManager(user, storeId)
 }
 
 export const DEVICE_COOKIE = 'crew_device'

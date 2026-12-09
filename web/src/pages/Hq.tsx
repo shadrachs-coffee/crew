@@ -336,7 +336,7 @@ function CloseModal({ session, tz, onClose }: { session: HqSession; tz: string; 
   )
 }
 
-function TimeOffModal({ onClose }: { onClose: () => void }) {
+export function TimeOffModal({ onClose }: { onClose: () => void }) {
   const today = localToday()
   const [startDate, setStart] = useState(addDays(today, 1))
   const [endDate, setEnd] = useState(addDays(today, 1))
@@ -383,6 +383,58 @@ function TimeOffModal({ onClose }: { onClose: () => void }) {
         <ErrorNote error={save.error} />
       </div>
     </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// My time off (Headquarters): recorded, not requested
+// ---------------------------------------------------------------------------
+
+interface HqTimeOffRow {
+  id: number
+  startDate: string
+  endDate: string
+  type: 'paid' | 'unpaid'
+  note: string | null
+  days: number
+}
+
+export function HqTimeOffPage() {
+  const q = useApi<{ today: string; upcoming: HqTimeOffRow[]; past: HqTimeOffRow[] }>('/hq/time-off')
+  const [logging, setLogging] = useState(false)
+  const cancel = useAction((id: number) => api(`/hq/time-off/${id}/cancel`, { method: 'POST' }))
+  const d = q.data
+  if (q.isLoading || !d) return <Loading />
+  const row = (t: HqTimeOffRow, canRemove: boolean) => (
+    <div key={t.id} className="flex items-center gap-3 border-b border-line py-2.5 last:border-0">
+      <div className="min-w-0 flex-1">
+        <div className="text-[14px] font-medium">{range(t.startDate, t.endDate)}</div>
+        <div className="text-[12.5px] text-muted">
+          {t.days} {t.days === 1 ? 'day' : 'days'}
+          {t.note ? ` · ${t.note}` : ''}
+        </div>
+      </div>
+      <Pill status={t.type === 'paid' ? 'success-alt' : 'neutral'}>{t.type === 'paid' ? 'Paid' : 'Unpaid'}</Pill>
+      {canRemove && <IconButton icon="x" label="Remove this time off" onClick={() => cancel.mutate(t.id, { onSuccess: () => toast('Time off removed.'), onError: (e) => toast(e.message) })} />}
+    </div>
+  )
+  return (
+    <div className="animate-fade-in">
+      <PageHeader
+        title="Time off"
+        subtitle="Headquarters · approved as soon as you add it"
+        actions={
+          <Button variant="primary" icon="plane" onClick={() => setLogging(true)}>
+            Log time off
+          </Button>
+        }
+      />
+      <div className="flex flex-col gap-4">
+        <Panel title="Coming up">{d.upcoming.length ? d.upcoming.map((t) => row(t, t.startDate > d.today)) : <Empty title="No time off coming up" icon="plane" />}</Panel>
+        {d.past.length > 0 && <Panel title="Last 90 days">{d.past.map((t) => row(t, false))}</Panel>}
+      </div>
+      {logging && <TimeOffModal onClose={() => setLogging(false)} />}
+    </div>
   )
 }
 
