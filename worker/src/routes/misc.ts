@@ -21,6 +21,7 @@ import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, we
 import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
 import { buildTimesheet, missedPunches } from './timeclock'
+import { hqStore } from './hq'
 
 // ---------------------------------------------------------------------------
 // Me & employee views
@@ -35,10 +36,13 @@ meRoutes.get('/', async (c) => {
   const managed = await myManagedStoreIds(db, user)
   const settings = await loadSettings(db)
   const me = (await usersByIds(db, [user.id]))[0]
+  const hq = await hqStore(db)
+  const atHq = !!hq && user.storeId === hq.id
   return c.json({
     user: { ...user, phone: me.phone, role: me.role, hasPin: !!me.pinHash },
     managedStores: stores.filter((s) => managed.includes(s.id)),
-    homeStore: stores.find((s) => s.id === user.storeId) ?? null,
+    homeStore: atHq ? hq : (stores.find((s) => s.id === user.storeId) ?? null),
+    hq: { member: atHq, approver: !!hq && settings.hq.timesheetApproverId === user.id, canSeeTimesheets: !!hq && (user.access === 'admin' || settings.hq.timesheetApproverId === user.id) },
     canSeeReportCards: canSeeReportCards(user, settings),
     authMode: c.env.AUTH_MODE,
   })

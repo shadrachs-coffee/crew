@@ -1,5 +1,5 @@
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import * as schema from '../db/schema'
@@ -99,8 +99,9 @@ export function auditRow(
 
 // ---- stores & access ----
 
+/** Active stores. Headquarters isn't a store for scheduling, tablets, regionals or teams, so it's left out. */
 export async function allStores(db: DB) {
-  return db.select().from(schema.stores).where(eq(schema.stores.active, true)).orderBy(schema.stores.name)
+  return db.select().from(schema.stores).where(and(eq(schema.stores.active, true), eq(schema.stores.kind, 'store'))).orderBy(schema.stores.name)
 }
 
 export async function storeById(db: DB, id: number) {

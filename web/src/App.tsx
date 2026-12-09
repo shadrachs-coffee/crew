@@ -13,6 +13,7 @@ import { TeamPage } from './pages/Team'
 import { ApprovalsPage, RegionalPage } from './pages/Regional'
 import { SettingsPage } from './pages/Settings'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
+import { HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 
 // ---------------------------------------------------------------------------
 // Session + selected store
@@ -87,7 +88,9 @@ function Authed() {
     <Ctx.Provider value={ctx}>
       <Shell>
         <Switch>
-          <Route path="/">{ctx.isOverseer ? <Redirect to="/regional" /> : ctx.isManager ? <Redirect to="/dashboard" /> : <Redirect to="/my" />}</Route>
+          <Route path="/">{ctx.isOverseer ? <Redirect to="/regional" /> : ctx.isManager ? <Redirect to="/dashboard" /> : ctx.me.hq.member ? <Redirect to="/hq" /> : <Redirect to="/my" />}</Route>
+          {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
+          {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
           <Route path="/my" component={MySchedulePage} />
           <Route path="/my/time-off" component={MyTimeOffPage} />
           <Route path="/my/hours" component={MyHoursPage} />
@@ -156,7 +159,16 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
       ],
     })
   }
-  if (me.user.storeId != null) {
+  if (me.hq.member || me.hq.canSeeTimesheets) {
+    sections.push({
+      title: 'Headquarters',
+      items: [
+        ...(me.hq.member ? [{ href: '/hq', label: 'My week', icon: 'clock', mobile: true }] : []),
+        ...(me.hq.canSeeTimesheets ? [{ href: '/hq/timesheets', label: 'HQ timesheets', icon: 'file' }] : []),
+      ],
+    })
+  }
+  if (me.user.storeId != null && !me.hq.member) {
     sections.push({
       title: isManager ? 'Me' : undefined,
       items: [
@@ -183,7 +195,7 @@ function Shell({ children }: { children: ReactNode }) {
     window.location.href = '/login'
   }
   const mobileItems = sections.flatMap((s) => s.items).filter((i) => i.mobile).slice(0, 4)
-  const active = (href: string) => (href === '/my' ? location === '/my' : location === href || location.startsWith(href + '/'))
+  const active = (href: string) => (href === '/my' || href === '/hq' ? location === href : location === href || location.startsWith(href + '/'))
 
   const sidebar = (
     <nav className="flex h-full flex-col gap-4 overflow-y-auto px-3 py-4">

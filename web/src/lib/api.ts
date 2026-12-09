@@ -52,12 +52,14 @@ export interface Store {
   weekdayClose: number
   saturdayOpen: number
   saturdayClose: number
+  kind?: 'store' | 'hq'
 }
 
 export interface Me {
   user: { id: number; access: Access; storeId: number | null; regionalStoreIds: number[]; firstName: string; lastName: string; phone: string; role: Role | null; hasPin: boolean }
   managedStores: Store[]
   homeStore: Store | null
+  hq: { member: boolean; approver: boolean; canSeeTimesheets: boolean }
   canSeeReportCards: boolean
   authMode: 'demo' | 'twilio'
 }

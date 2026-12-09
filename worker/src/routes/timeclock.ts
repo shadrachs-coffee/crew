@@ -23,7 +23,7 @@ import {
 } from '../lib/core'
 import { notify } from '../lib/sms'
 import { PUNCH_LABEL, PUNCH_TYPES, type PunchType, type Settings } from '../../../shared/constants'
-import { addDays, fmtTimeIn, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
+import { addDays, fmtDate, fmtTimeIn, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { allowedActions, buildSessions, clockState, isMissedPunch, isValidPin, overtimeMinutes, shiftMinutes, type WorkSession } from '../../../shared/rules'
 
 export const DEVICE_COOKIE = 'crew_device'
@@ -527,8 +527,15 @@ export async function missedPunchJob(env: Env, db: DB) {
   for (const p of candidates) {
     const later = await punchesFor(db, { userIds: [p.userId] }, p.at, now + 60_000)
     if (later.some((x) => x.type === 'clock_out' || (x.type === 'clock_in' && x.id !== p.id))) continue
-    const managers = await db.select().from(schema.users).where(and(eq(schema.users.storeId, p.storeId), eq(schema.users.access, 'manager'), eq(schema.users.active, true)))
     const person = (await usersByIds(db, [p.userId]))[0]
-    if (person) await notify(env, db, managers.map((m) => m.id), 'missed_punch', `${displayName(person)} never clocked out. Fix it in Crew → Timesheets.`)
+    if (!person) continue
+    const store = await db.query.stores.findFirst({ where: eq(schema.stores.id, p.storeId) })
+    // Headquarters has no store manager: the person fixes their own missed clock-out.
+    if (store?.kind === 'hq') {
+      await notify(env, db, [person.id], 'missed_punch', `You're still clocked in from ${fmtDate(utcToZoned(p.at, store.timezone).date)} at ${fmtTimeIn(p.at, store.timezone)}. Add your clock-out in Crew → My week.`)
+      continue
+    }
+    const managers = await db.select().from(schema.users).where(and(eq(schema.users.storeId, p.storeId), eq(schema.users.access, 'manager'), eq(schema.users.active, true)))
+    await notify(env, db, managers.map((m) => m.id), 'missed_punch', `${displayName(person)} never clocked out. Fix it in Crew → Timesheets.`)
   }
 }

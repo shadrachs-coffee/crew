@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, real, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core'
 
 // Conventions: timestamps are UTC epoch milliseconds; money is integer cents; durations are minutes.
 // Calendar dates (business days, hire dates) are 'YYYY-MM-DD' strings in the store's local time zone.
@@ -15,6 +15,8 @@ export const stores = sqliteTable('stores', {
   saturdayOpen: integer('saturday_open').notNull(),
   saturdayClose: integer('saturday_close').notNull(),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  // 'hq' is Headquarters: no schedule, tablet or regional; its people clock in from their own devices.
+  kind: text('kind', { enum: ['store', 'hq'] }).notNull().default('store'),
 })
 
 export const users = sqliteTable(
@@ -135,12 +137,28 @@ export const punches = sqliteTable(
     type: text('type', { enum: ['clock_in', 'break_start', 'break_end', 'clock_out'] }).notNull(),
     at: integer('at').notNull(), // UTC ms
     breakPaid: integer('break_paid', { mode: 'boolean' }), // only on break_start
-    source: text('source', { enum: ['kiosk', 'manager'] }).notNull(),
+    // kiosk: store tablet. manager: a manager's fix. web: HQ person clocking in live. self_entry: HQ person adding time afterwards.
+    source: text('source', { enum: ['kiosk', 'manager', 'web', 'self_entry'] }).notNull(),
     deviceId: text('device_id'),
+    // Approximate location of a live web punch (rounded to ~100 m), when the browser shared it.
+    lat: real('lat'),
+    lon: real('lon'),
     deletedAt: integer('deleted_at'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('punches_user_at_idx').on(t.userId, t.at), index('punches_store_at_idx').on(t.storeId, t.at)],
+)
+
+/** One free-text note per person per day (HQ day notes). */
+export const dayNotes = sqliteTable(
+  'day_notes',
+  {
+    userId: integer('user_id').notNull().references(() => users.id),
+    date: text('date').notNull(),
+    note: text('note').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.date] })],
 )
 
 export const timesheetApprovals = sqliteTable(

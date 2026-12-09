@@ -75,6 +75,9 @@ export interface Settings {
   permissions: {
     crewSeeReportCards: boolean
   }
+  hq: {
+    timesheetApproverId: number | null // the accountant who approves Headquarters timesheets (Corey)
+  }
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -90,4 +93,5 @@ export const DEFAULT_SETTINGS: Settings = {
   timeclock: { missedPunchAfterMinutes: 14 * 60 },
   approvals: { regionalChangesNeedAdmin: false },
   permissions: { crewSeeReportCards: false },
+  hq: { timesheetApproverId: null },
 }

@@ -21,7 +21,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -35,6 +35,8 @@ const stores = storeTable.map(([num, name, address, phone, wk, sat]) => {
   const [so, sc] = sat.split('–').map((x) => hm(x))
   return { id: Number(num), name, address, phone: phone === '—' ? null : phone, weekdayOpen: wo, weekdayClose: wc, saturdayOpen: so, saturdayClose: sc }
 })
+const HQ_ID = stores.length + 1
+insert('stores', { id: HQ_ID, name: 'Headquarters', address: 'Jonesboro, AR', phone: null, timezone: TZ, weekday_open: 0, weekday_close: 1440, saturday_open: 0, saturday_close: 1440, active: 1, kind: 'hq' })
 for (const s of stores)
   insert('stores', { id: s.id, name: s.name, address: s.address, phone: s.phone, timezone: TZ, weekday_open: s.weekdayOpen, weekday_close: s.weekdayClose, saturday_open: s.saturdayOpen, saturday_close: s.saturdayClose, active: 1 })
 
@@ -71,7 +73,9 @@ function addPerson(p: Omit<Person, 'id'>, extra: Record<string, unknown> = {}) {
 
 // Admins (from CLAUDE.md). Phone numbers are placeholders; update them in Team → Admins before switching on real texts.
 for (const [first, last] of [['Robby', 'Myers'], ['Corey', 'Smith'], ['Dustin', 'Laster'], ['Larry', 'Billing'], ['Nathan', 'Maddox'], ['Caroline', 'Hockle']])
-  addPerson({ first, last, role: null, access: 'admin', storeId: null, wage: null, hire: null, pin: null })
+  addPerson({ first, last, role: null, access: 'admin', storeId: HQ_ID, wage: null, hire: null, pin: null })
+// Corey (accountant) approves Headquarters timesheets.
+insert('settings', { key: 'hq', value: JSON.stringify({ timesheetApproverId: people.find((p) => p.first === 'Corey')!.id }) })
 
 // SAMPLE regional managers (open question 6: real assignments TBD).
 const regionals: [string, string, number[]][] = [
@@ -207,6 +211,39 @@ for (const s of stores) {
     const p = team[4]
     insert('raise_requests', { user_id: p.id, store_id: s.id, requested_by: team[0].id, from_role: 'animal', to_role: 'shift_leader', from_wage_cents: p.wage, to_wage_cents: (p.wage ?? 0) + 125, note: 'Has been running Saturday closes on their own and training new hires. Ready to lead.', status: 'pending', decided_by: null, decided_at: null, decision_note: null, created_at: now - 2 * 86_400_000 })
   }
+}
+
+// ---- Headquarters: clocked days so far this week, a day added later, notes, and time off ----
+{
+  const admins = people.filter((p) => p.access === 'admin')
+  const HQ_LAT = 35.842
+  const HQ_LON = -90.704
+  let n = 0
+  const hqPunch = (userId: number, type: 'clock_in' | 'clock_out', at: number, source: 'web' | 'self_entry') =>
+    insert('punches', { user_id: userId, store_id: HQ_ID, type, at, break_paid: null, source, device_id: null, deleted_at: null, created_at: at, lat: source === 'web' ? HQ_LAT : null, lon: source === 'web' ? HQ_LON : null })
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(thisWeek, i)).filter((d) => d < today)
+  for (const a of admins) {
+    for (const d of days) {
+      if (weekdayIndex(d) >= 5) continue // most of HQ is off on weekends
+      if (a.first === 'Robby' && d === days[0]) continue // Robby took Monday off (below)
+      const j = (k: number) => ((a.id * 7 + k * 13 + n++) % 11) - 5
+      const self = a.first === 'Larry' && d === days.at(-1)
+      hqPunch(a.id, 'clock_in', zonedToUtc(d, 8 * 60 + j(1), TZ), self ? 'self_entry' : 'web')
+      hqPunch(a.id, 'clock_out', zonedToUtc(d, 12 * 60 + j(2), TZ), self ? 'self_entry' : 'web')
+      hqPunch(a.id, 'clock_in', zonedToUtc(d, 12 * 60 + 45 + j(3), TZ), self ? 'self_entry' : 'web')
+      hqPunch(a.id, 'clock_out', zonedToUtc(d, 17 * 60 + j(4), TZ), self ? 'self_entry' : 'web')
+    }
+  }
+  // Someone clocked in this morning and is still working.
+  const dustin = admins.find((p) => p.first === 'Dustin')!
+  if (now > zonedToUtc(today, 8 * 60, TZ)) hqPunch(dustin.id, 'clock_in', zonedToUtc(today, 8 * 60 + 2, TZ), 'web')
+  if (days.length) insert('day_notes', { user_id: dustin.id, date: days.at(-1), note: 'Reviewed Conway labor numbers with Robby. Started the January schedule template.', updated_at: now })
+  const robby = admins.find((p) => p.first === 'Robby')!
+  const nathan = admins.find((p) => p.first === 'Nathan')!
+  const offRow = (u: Person, start: string, end: string, type: 'paid' | 'unpaid', note: string) =>
+    insert('time_off', { id: toId++, user_id: u.id, store_id: HQ_ID, start_date: start, end_date: end, type, note, status: 'approved', created_by: u.id, created_at: now - 5 * 86_400_000, decided_by: u.id, decided_at: now - 5 * 86_400_000, decision_note: 'Headquarters: recorded by employee' })
+  offRow(robby, thisWeek, thisWeek, 'paid', 'Dentist')
+  offRow(nathan, addDays(today, 1), addDays(today, 2), 'paid', 'Family trip')
 }
 
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')

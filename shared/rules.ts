@@ -217,9 +217,9 @@ export function conflictingShifts<T extends { userId: number; date: string }>(
   return shifts.filter((s) => s.userId === req.userId && s.date >= req.startDate && s.date <= req.endDate)
 }
 
-/** Paid time off is for Store Managers and above (Regional Managers, Admins/HQ). Everyone else requests unpaid. */
-export function canHavePaidTimeOff(p: { access: Access; role: Role | null }): boolean {
-  return p.access !== 'crew' || p.role === 'manager'
+/** Paid time off is for Store Managers and above (Regional Managers, Admins) and everyone at Headquarters. Everyone else requests unpaid. */
+export function canHavePaidTimeOff(p: { access: Access; role: Role | null }, atHq = false): boolean {
+  return atHq || p.access !== 'crew' || p.role === 'manager'
 }
 
 export function validateTimeOff(r: { startDate: string; endDate: string; type: string }): string[] {
