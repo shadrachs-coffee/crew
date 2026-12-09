@@ -9,6 +9,8 @@ This is a **fresh build**. An earlier HTML prototype existed (see `STATUS.md` fo
 - **Design:** follow `documents/DESIGN-SYSTEM.md` for every visual decision (colors, type, spacing, components). Don't invent styles that aren't in it; if something is missing, ask.
 - **Logos:** `img/` (`CircleS-LightMode.svg`, `CircleS-DarkMode.svg`, `FuelSoul.svg`)
 - **Stores:** `docs/stores.md` (seed data for all 15 locations)
+- **Roadmap:** `docs/ROADMAP.md` (what's done, what's waiting on Robby, which feature branch comes next). Read it at the start of a session; update it when a branch is merged or a decision is made.
+- **Feature specs (proposed, pending Robby's OK):** `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
 - **Prototype:** `reference/Crew Scheduler.html` is the earlier single-file prototype (sample data, saves only to the browser). Open it to see how screens and flows were meant to work: schedule builder, hybrid shifts, time-off approval, raise approvals, report cards. Use it for **behavior and layout ideas only**. Don't copy its code, data structures, or styling; the design system replaces its look, and it has no time clock.
 
 ---
