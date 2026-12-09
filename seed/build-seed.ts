@@ -191,11 +191,11 @@ let toId = 1
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
   const a = team[5]
-  const b = team[8]
+  const b = team[0] // the store manager: paid time off is for managers and above
   const c = team[3]
   insert('time_off', { id: toId++, user_id: a.id, store_id: s.id, start_date: addDays(nextWeek, 2), end_date: addDays(nextWeek, 3), type: 'unpaid', note: 'Family trip', status: 'pending', created_by: a.id, created_at: now - 86_400_000, decided_by: null, decided_at: null, decision_note: null })
   insert('time_off', { id: toId++, user_id: b.id, store_id: s.id, start_date: addDays(nextWeek, 9), end_date: addDays(nextWeek, 9), type: 'paid', note: 'Doctor appointment', status: 'pending', created_by: b.id, created_at: now - 3_600_000, decided_by: null, decided_at: null, decision_note: null })
-  insert('time_off', { id: toId++, user_id: c.id, store_id: s.id, start_date: addDays(nextWeek, 14), end_date: addDays(nextWeek, 18), type: 'paid', note: 'Vacation', status: 'approved', created_by: c.id, created_at: now - 9 * 86_400_000, decided_by: team[0].id, decided_at: now - 8 * 86_400_000, decision_note: null })
+  insert('time_off', { id: toId++, user_id: c.id, store_id: s.id, start_date: addDays(nextWeek, 14), end_date: addDays(nextWeek, 18), type: 'unpaid', note: 'Vacation', status: 'approved', created_by: c.id, created_at: now - 9 * 86_400_000, decided_by: team[0].id, decided_at: now - 8 * 86_400_000, decision_note: null })
 }
 
 // ---- Follow-ups and a raise request at each store ----

@@ -94,7 +94,7 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Shifts may start before opening and end after closing (prep and cleanup). Exact limits TBD.
 
 ### 4. Time off
-- Request types: **paid** and **unpaid**.
+- Request types: **paid** and **unpaid**. Only **Store Managers and above** (Regional Managers, Admins/HQ) can take paid time off; everyone else requests unpaid. Enforced by the API.
 - Employees request; the **store manager** approves or denies.
 - Managers can enter a request for an employee.
 - When approving a request that overlaps shifts, the manager chooses **Approve & remove shifts** or **Approve, keep shifts**.
@@ -171,7 +171,7 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 
 1. **Break rules:** lengths, paid vs. unpaid, when required. (Stores are in AR, TN, MS.)
 2. **Employees under 18:** whether there are any, and the hour limits that apply.
-3. **Paid time off policy:** who earns it, how much, carryover; whether payroll already tracks balances.
+3. **Paid time off policy:** who earns it is settled (Store Managers and above). Still open: how much, carryover, and whether payroll already tracks balances.
 4. **Overtime:** confirm over 40 hours/week; whether to warn before someone reaches it.
 5. **Payroll provider, pay period, and export format.**
 6. **Regional assignments** for each store.

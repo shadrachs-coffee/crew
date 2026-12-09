@@ -4,7 +4,7 @@ import * as schema from '../db/schema'
 import { auditRow, audit, body, displayName, fail, intParam, requireManager, storeById, usersByIds, type AppEnv } from '../lib/core'
 import { notify } from '../lib/sms'
 import { fmtDate } from '../../../shared/dates'
-import { canManageStore, validateTimeOff } from '../../../shared/rules'
+import { canHavePaidTimeOff, canManageStore, validateTimeOff } from '../../../shared/rules'
 import { shiftOut } from './schedule'
 
 export const timeOffRoutes = new Hono<AppEnv>()
@@ -49,6 +49,7 @@ timeOffRoutes.post('/', async (c) => {
   if (targetId !== user.id && !canManageStore(user, target.storeId)) fail(403, 'Managers can enter requests for their own team only.')
   const errors = validateTimeOff(b)
   if (errors.length) fail(422, errors[0])
+  if (b.type === 'paid' && !canHavePaidTimeOff(target)) fail(422, 'Paid time off is for managers and above. Request unpaid time off instead.')
   const overlapping = await db
     .select()
     .from(schema.timeOff)

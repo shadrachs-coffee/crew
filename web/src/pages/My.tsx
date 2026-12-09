@@ -5,6 +5,7 @@ import { useApp } from '../App'
 import { api, useAction, useApi, type Shift, type TimeOffRequest, type TimesheetRow } from '../lib/api'
 import { localToday, useWeekParam } from '../lib/util'
 import { Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Row, SegmentBar, Segmented, Stat, Textarea, toast, type Status } from '../ui/kit'
+import { canHavePaidTimeOff } from '../../../shared/rules'
 import { weatherTip } from '../../../shared/weather'
 import { useForecast, WeatherLine } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
@@ -155,12 +156,14 @@ export function MyTimeOffPage() {
 }
 
 function RequestModal({ onClose }: { onClose: () => void }) {
+  const { me } = useApp()
+  const paidAllowed = canHavePaidTimeOff(me.user)
   const tomorrow = addDays(localToday(), 1)
   const [startDate, setStart] = useState(tomorrow)
   const [endDate, setEnd] = useState(tomorrow)
   const [type, setType] = useState<'paid' | 'unpaid'>('unpaid')
   const [note, setNote] = useState('')
-  const save = useAction(() => api('/time-off', { body: { startDate, endDate, type, note } }))
+  const save = useAction(() => api('/time-off', { body: { startDate, endDate, type: paidAllowed ? type : 'unpaid', note } }))
   return (
     <Modal
       open
@@ -193,16 +196,20 @@ function RequestModal({ onClose }: { onClose: () => void }) {
           </Field>
         </div>
         <div className="text-[12px] text-muted">Stores are always closed Sundays, so you don't need to request them.</div>
-        <Field label="Type">
-          <Segmented
-            value={type}
-            onChange={setType}
-            options={[
-              { value: 'unpaid', label: 'Unpaid' },
-              { value: 'paid', label: 'Paid' },
-            ]}
-          />
-        </Field>
+        {paidAllowed ? (
+          <Field label="Type">
+            <Segmented
+              value={type}
+              onChange={setType}
+              options={[
+                { value: 'unpaid', label: 'Unpaid' },
+                { value: 'paid', label: 'Paid' },
+              ]}
+            />
+          </Field>
+        ) : (
+          <div className="text-[12px] text-muted">This request is for unpaid time off. Paid time off is for managers and above.</div>
+        )}
         <Field label="Note (optional)">
           <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Family trip" />
         </Field>
