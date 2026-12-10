@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useLocation } from 'wouter'
 import { ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
-import { fmtDate, fmtDuration, fmtMoney } from '../../../shared/dates'
+import { fmtDate, fmtDuration, fmtMoney, fmtWeek } from '../../../shared/dates'
 import { percentChange } from '../../../shared/rules'
 import { useApp } from '../App'
 import { api, useAction, useApi, type RaiseRequest } from '../lib/api'
@@ -16,7 +16,9 @@ interface StoreOverview {
   teamSize: number
   scheduledMinutes: number
   laborCostCents: number
-  nextWeekPublished: boolean
+  schedulesOverdue: number
+  nextDue: { week: string; at: number; urgent: boolean } | null
+  publishedOnTime: { onTime: number; weeks: number }
   timeOffPending: number
   reviewsDue: number
   raisesDue: number
@@ -82,7 +84,8 @@ export function RegionalPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {!s.nextWeekPublished && <Pill status="pending">Next week not published</Pill>}
+                  {s.schedulesOverdue > 0 && <Pill status="accent">{s.schedulesOverdue} schedule{s.schedulesOverdue === 1 ? '' : 's'} overdue</Pill>}
+                  {s.nextDue?.urgent && <Pill status="pending">Week of {fmtWeek(s.nextDue.week)} due soon</Pill>}
                   {items
                     .filter(([n]) => n > 0)
                     .map(([n, label, st]) => (
@@ -90,7 +93,10 @@ export function RegionalPage() {
                         {n} {label}
                       </Pill>
                     ))}
-                  {s.nextWeekPublished && items.every(([n]) => n === 0) && <Pill status="success">All caught up</Pill>}
+                  {!s.schedulesOverdue && !s.nextDue?.urgent && items.every(([n]) => n === 0) && <Pill status="success">All caught up</Pill>}
+                </div>
+                <div className="text-[12px] text-muted">
+                  {s.publishedOnTime.weeks ? `Schedules published on time: ${s.publishedOnTime.onTime} of the last ${s.publishedOnTime.weeks} weeks` : 'No schedule deadlines yet'}
                 </div>
               </section>
             )

@@ -24,6 +24,8 @@ import { buildTimesheet, missedPunches } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
 import { promosFor } from '../lib/promos'
+import { storeDeadlines } from './schedule'
+import { publishDeadline, publishedOnTime } from '../../../shared/deadlines'
 import { syncAutoFollowUps } from '../lib/followups'
 import { parseCsv } from '../../../shared/csv'
 
@@ -205,7 +207,13 @@ dashboardRoutes.get('/regional', async (c) => {
     const team = people.filter((p) => p.storeId === s.id)
     const growth = team.map((p) => growthSchedule(p, settings, today))
     const weekShifts = await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, s.id), gte(schema.shifts.date, ws), lte(schema.shifts.date, addDays(ws, 5))))
-    const nextWeek = await db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, s.id), eq(schema.weeks.weekStart, addDays(ws, 7))) })
+    const deadlines = await storeDeadlines(db, s)
+    // On-time publishing over the last 8 weeks whose deadline has passed (the full numbers belong to the shop report).
+    const recent = Array.from({ length: 8 }, (_, i) => addDays(ws, 7 - i * 7)).filter((w) => publishDeadline(w, settings.scheduling, s.timezone).at < Date.now())
+    const recentWeeks = await db.select().from(schema.weeks).where(and(eq(schema.weeks.storeId, s.id), inArray(schema.weeks.weekStart, recent)))
+    // Weeks with no row at all predate the store's use of Crew, so they aren't counted.
+    const counted = recent.filter((w) => recentWeeks.some((x) => x.weekStart === w))
+    const onTime = counted.filter((w) => publishedOnTime(recentWeeks.find((x) => x.weekStart === w)?.firstPublishedAt ?? null, publishDeadline(w, settings.scheduling, s.timezone))).length
     const manager = team.find((p) => p.access === 'manager')
     out.push({
       id: s.id,
@@ -214,7 +222,9 @@ dashboardRoutes.get('/regional', async (c) => {
       teamSize: team.length,
       scheduledMinutes: weekShifts.reduce((a, x) => a + x.segments.reduce((b, y) => b + y.minutes, 0), 0),
       laborCostCents: weekShifts.reduce((a, x) => a + (x.segments.reduce((b, y) => b + y.minutes, 0) / 60) * (team.find((p) => p.id === x.userId)?.wageCents ?? 0), 0),
-      nextWeekPublished: nextWeek?.status === 'published',
+      schedulesOverdue: deadlines.overdue.length,
+      nextDue: deadlines.next ? { week: deadlines.next.week, at: deadlines.next.at, urgent: deadlines.next.urgent } : null,
+      publishedOnTime: { onTime, weeks: counted.length },
       timeOffPending: timeOff.filter((t) => t.storeId === s.id).length,
       reviewsDue: growth.filter((g) => g.reviewDue).length,
       raisesDue: growth.filter((g) => g.raiseDue).length,

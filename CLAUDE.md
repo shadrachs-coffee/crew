@@ -106,6 +106,7 @@ The original tablet design, kept for reference:
 - Build up to **13 weeks ahead**.
 - Every shift has a position. **Hybrid shifts** split one shift across several positions in sequence (e.g., 3 hrs Window, then 5 hrs Hot Bar).
 - Weeks are **draft** or **published**. Show "edited since publishing" after changes.
+- **Publishing deadline** *(decided by Dustin, Dec 10, 2026)*: two weeks are always published ahead; each week is due **Saturday 7 PM, 9 days before it starts** (settings `scheduling.publishDaysBefore` / `publishDeadlineMinutes`). Store managers see overdue / next-due banners and get a text 24 hours before. A missed deadline is logged as late (audit log + `schedule_notices`) and shows on the regional overview; no text to the regional. Publishing is never blocked; on time is judged by the first publish. See `docs/schedule-deadlines.md`.
 - Copy last week; clear a week; filter by role.
 - Daily coverage count per position; flag positions with nobody on them.
 - Weekly hours per person; warn over 40 hours.

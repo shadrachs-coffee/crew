@@ -1,6 +1,6 @@
 # Schedule publishing deadline
 
-**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
+**Status:** proposed by Dustin Laster, December 2026. **Built on `dustin-1210`** (Dec 10, 2026): overdue and next-due banners (Dashboard and Schedule), first publish / publish count / edit count / active build time per week, the 24-hour reminder text, late logging, a Late mark on the dashboard's week strip, and overdue counts plus "published on time, last 8 weeks" on the regional overview. The rest of §4 waits for `docs/shop-report.md`. Robby still needs to confirm the scope.
 **Source:** the deadline banners and shop report in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 
 ## The company standard
@@ -44,6 +44,10 @@ Add to the existing `weeks` table: `first_published_at`, `first_published_by`, `
 
 ## Open questions
 
-1. Confirm **9 days before, Saturday 7 PM** as the rule for every store.
-2. Should a late schedule **text the Regional Manager**, or only show up in the shop report?
-3. Should publishing be **blocked** past the deadline? (Recommended: no. Always allow publishing, just mark it late.)
+*Decided by Dustin Laster, Dec 10, 2026 (confirm with Robby):*
+
+1. ~~Confirm the rule?~~ **Yes:** Saturday 7 PM, 9 days before the week starts, for every store. Both numbers are admin settings.
+2. ~~Text the Regional Manager when late?~~ **No, report only.** A late week is logged (audit log `late` on `schedule_week`, plus `schedule_notices`) and shows on the regional overview (and later the shop report). The store manager still gets the reminder text 24 hours before.
+3. ~~Block publishing past the deadline?~~ **No.** Publishing always works; a late week stays marked late because on time is judged by the first publish.
+
+Build notes: a week that has never been published counts as overdue from the current week on. Late notices are only logged for deadlines that passed within the last 7 days, so turning the feature on doesn't log old weeks. The on-time rate only counts weeks that exist in Crew (weeks from before a store used Crew are skipped). Migration 0009 backfills the first publish from the audit log.

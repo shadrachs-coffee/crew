@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { DeadlineBanner } from '../ui/DeadlineBanner'
+import { deadlineText } from '../../../shared/deadlines'
 import { useLocation } from 'wouter'
 import { POSITION_LABEL, ROLE_LABEL } from '../../../shared/constants'
 import { fmtDate, fmtDateLong, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
@@ -28,6 +30,8 @@ interface WeekStatus {
   status: 'empty' | 'draft' | 'published'
   shiftCount: number
   editedSincePublish: boolean
+  deadline: { date: string; minutes: number; at: number }
+  onTime: boolean | null
 }
 
 export function DashboardPage() {
@@ -46,6 +50,7 @@ export function DashboardPage() {
     <div className="animate-fade-in">
       <PageHeader title={store.name} subtitle={fmtDateLong(d.today)} actions={<Button variant="primary" icon="calendar" onClick={() => navigate('/schedule')}>Open schedule</Button>} />
 
+      <DeadlineBanner storeId={store.id} />
       <PayPeriodBanner storeId={store.id} />
       <StoreCalendarPanel storeId={store.id} />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -64,7 +69,7 @@ export function DashboardPage() {
               key={w.week}
               type="button"
               onClick={() => navigate(`/schedule?week=${w.week}`)}
-              title={fmtWeek(w.week)}
+              title={`${fmtWeek(w.week)} · due ${deadlineText(w.deadline)}${w.onTime === false ? ' · published late' : w.onTime ? ' · published on time' : ''}`}
               className="flex cursor-pointer flex-col gap-1 rounded-lg border border-line px-2 py-1.5 text-left transition-colors hover:bg-hover"
             >
               <span className="text-[11px] tabular-nums text-faint">{i === 0 ? 'This wk' : fmtDate(w.week)}</span>
@@ -73,6 +78,7 @@ export function DashboardPage() {
                 style={{ background: w.status === 'published' ? (w.editedSincePublish ? 'var(--status-pending)' : 'var(--status-success)') : w.status === 'draft' ? 'var(--status-neutral)' : 'var(--bg-sunken)' }}
               />
               <span className="text-[11px] text-muted">{w.status === 'published' ? (w.editedSincePublish ? 'Edited' : 'Published') : w.status === 'draft' ? 'Draft' : 'Empty'}</span>
+              {w.onTime === false && <span className="text-[11px] font-medium text-accent">Late</span>}
             </button>
           ))}
         </div>

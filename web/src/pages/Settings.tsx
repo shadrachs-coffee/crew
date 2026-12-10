@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { standardText } from '../../../shared/deadlines'
 import { addDays, fmtDate, fmtDateLong, fmtMoney, fmtPhone, fmtTimeIn, fmtWeek, mondayOf, utcToZoned } from '../../../shared/dates'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { useApp } from '../App'
@@ -344,6 +345,8 @@ function Rules({ editable }: { editable: boolean }) {
           <NumField tbd label="Overtime after" unit="hours / week" value={hrs(s.scheduling.weeklyOvertimeMinutes)} onChange={(v) => set('scheduling', { weeklyOvertimeMinutes: mins(v) ?? 0 })} disabled={ro} />
           <NumField tbd nullable label="Earliest start before opening" unit="minutes" hint="Blank = no limit" value={s.scheduling.minutesBeforeOpen} onChange={(v) => set('scheduling', { minutesBeforeOpen: v })} disabled={ro} />
           <NumField tbd nullable label="Latest end after closing" unit="minutes" hint="Blank = no limit" value={s.scheduling.minutesAfterClose} onChange={(v) => set('scheduling', { minutesAfterClose: v })} disabled={ro} />
+          <NumField label="Each week due" unit="days before it starts" hint={`${standardText(s.scheduling)} 9 = the Saturday before last.`} value={s.scheduling.publishDaysBefore} onChange={(v) => set('scheduling', { publishDaysBefore: Math.max(1, v ?? 9) })} disabled={ro} />
+          <NumField label="Due at" unit="o'clock (0–23, store time)" value={Math.floor(s.scheduling.publishDeadlineMinutes / 60)} onChange={(v) => set('scheduling', { publishDeadlineMinutes: Math.min(23, Math.max(0, v ?? 19)) * 60 })} disabled={ro} />
         </div>
       </Panel>
       <Panel title="Time clock">

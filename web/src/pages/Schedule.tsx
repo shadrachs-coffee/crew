@@ -14,6 +14,7 @@ import { dayHoursShort, dayHoursText, storeHoursWarning } from '../../../shared/
 import { Link } from 'wouter'
 import { promosOn } from '../../../shared/promos'
 import { PromoHeaderBadge } from './Promos'
+import { DeadlineBanner } from '../ui/DeadlineBanner'
 
 
 /** Promo-day columns are tinted with the brand red (docs/promos.md §2). */
@@ -103,6 +104,7 @@ export function SchedulePage() {
           ))}
         </div>
       ) : null}
+      <DeadlineBanner storeId={store.id} currentWeek={week} />
       {d.unreadAlerts > 0 && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border border-line bg-surface p-3 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
           <span>

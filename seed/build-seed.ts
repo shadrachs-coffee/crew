@@ -23,7 +23,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['role_changes', 'store_managers', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['schedule_notices', 'role_changes', 'store_managers', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -137,7 +137,24 @@ const shifts: Shift[] = []
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
   for (const week of [...payPeriod.weeks.filter((w) => w < thisWeek), thisWeek, nextWeek]) {
-    insert('weeks', { store_id: s.id, week_start: week, status: week === nextWeek ? 'draft' : 'published', published_at: week === nextWeek ? null : zonedToUtc(addDays(week, -5), 10 * 60, TZ), edited_since_publish: 0 })
+    // Publishing deadline samples (docs/schedule-deadlines.md): most weeks published the Friday before the Saturday deadline;
+    // every 5th store published late; next week is still a draft (overdue) except at every 3rd store.
+    const published = week !== nextWeek || s.id % 3 === 0
+    const late = s.id % 5 === 0 && week !== nextWeek
+    const publishedAt = published ? (late ? zonedToUtc(addDays(week, -5), 10 * 60, TZ) : zonedToUtc(addDays(week, -10), 15 * 60, TZ)) : null
+    insert('weeks', {
+      store_id: s.id,
+      week_start: week,
+      status: published ? 'published' : 'draft',
+      published_at: publishedAt,
+      edited_since_publish: 0,
+      first_published_at: publishedAt,
+      first_published_by: published ? team[0].id : null,
+      publish_count: published ? 1 + (s.id % 2) : 0,
+      edit_count: 40 + ((s.id * 7) % 30),
+      build_minutes: 35 + ((s.id * 11) % 50),
+      last_edit_at: publishedAt ?? now - 3 * 86_400_000,
+    })
     const load = new Map<number, number>()
     weekDays(week).forEach((date, di) => {
       const sat = weekdayIndex(date) === 5

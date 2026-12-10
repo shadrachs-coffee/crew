@@ -93,6 +93,13 @@ export const weeks = sqliteTable(
     status: text('status', { enum: ['draft', 'published'] }).notNull().default('draft'),
     publishedAt: integer('published_at'),
     editedSincePublish: integer('edited_since_publish', { mode: 'boolean' }).notNull().default(false),
+    // Publishing deadline tracking (docs/schedule-deadlines.md). Re-publishing doesn't change the first publish.
+    firstPublishedAt: integer('first_published_at'),
+    firstPublishedBy: integer('first_published_by').references(() => users.id),
+    publishCount: integer('publish_count').notNull().default(0),
+    editCount: integer('edit_count').notNull().default(0),
+    buildMinutes: integer('build_minutes').notNull().default(0), // active editing time; gaps over 10 min don't count
+    lastEditAt: integer('last_edit_at'),
   },
   (t) => [primaryKey({ columns: [t.storeId, t.weekStart] })],
 )
@@ -259,6 +266,20 @@ export const payPeriodNotices = sqliteTable(
     at: integer('at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.payday, t.storeId, t.kind] })],
+)
+
+/** Reminder and late notices for the schedule publishing deadline, so each is recorded (and sent) once per store and week. */
+export const scheduleNotices = sqliteTable(
+  'schedule_notices',
+  {
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    weekStart: text('week_start').notNull(),
+    kind: text('kind', { enum: ['reminder', 'late'] }).notNull(),
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.weekStart, t.kind] })],
 )
 
 /** Each person's weekly availability (Mon–Sat). Set once by the employee; later changes go through availabilityRequests. */

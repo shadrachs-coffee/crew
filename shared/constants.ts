@@ -75,6 +75,8 @@ export interface Settings {
     weeklyOvertimeMinutes: number // Open question 4
     minutesBeforeOpen: number | null // Decided Dec 10, 2026: 60. Beyond this is a warning, not a block. Null = no limit
     minutesAfterClose: number | null
+    publishDaysBefore: number // Decided Dec 10, 2026: each week is due the Saturday 9 days before it starts (docs/schedule-deadlines.md)
+    publishDeadlineMinutes: number // … at 7:00 PM store time
   }
   breaks: {
     defaultPaid: boolean // Open question 1
@@ -111,6 +113,8 @@ export const DEFAULT_SETTINGS: Settings = {
     weeklyOvertimeMinutes: 40 * 60,
     minutesBeforeOpen: 60,
     minutesAfterClose: 60,
+    publishDaysBefore: 9,
+    publishDeadlineMinutes: 19 * 60,
   },
   breaks: { defaultPaid: false },
   timeclock: { missedPunchAfterMinutes: 14 * 60 },
