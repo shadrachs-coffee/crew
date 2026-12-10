@@ -8,6 +8,10 @@ import { scheduleRoutes } from './routes/schedule'
 import { timeOffRoutes } from './routes/timeoff'
 import { deviceRoutes, kioskRoutes, missedPunchJob, payrollRoutes, timesheetRoutes } from './routes/timeclock'
 import { adminRoutes, dashboardRoutes, importRoutes, meRoutes } from './routes/misc'
+import { weatherRoutes } from './routes/weather'
+import { hqRoutes } from './routes/hq'
+import { payPeriodJob, payPeriodRoutes } from './routes/payperiods'
+import { availabilityRoutes } from './routes/availability'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -46,6 +50,10 @@ app.route('/timesheets', timesheetRoutes)
 app.route('/payroll', payrollRoutes)
 app.route('/admin', adminRoutes)
 app.route('/import', importRoutes)
+app.route('/weather', weatherRoutes)
+app.route('/hq', hqRoutes)
+app.route('/pay-periods', payPeriodRoutes)
+app.route('/availability', availabilityRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {
@@ -57,6 +65,7 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(missedPunchJob(env, makeDb(env)))
+    const db = makeDb(env)
+    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db)]))
   },
 } satisfies ExportedHandler<Env>

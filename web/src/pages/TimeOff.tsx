@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { POSITION_SHORT } from '../../../shared/constants'
 import { fmtDate, fmtDateLong, fmtMinutesOfDay } from '../../../shared/dates'
+import { canHavePaidTimeOff } from '../../../shared/rules'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Person, type TimeOffRequest } from '../lib/api'
 import { localToday } from '../lib/util'
@@ -135,7 +136,9 @@ function RequestModal({ storeId, onClose }: { storeId: number; onClose: () => vo
   const [end, setEnd] = useState(today)
   const [type, setType] = useState<'paid' | 'unpaid'>('unpaid')
   const [note, setNote] = useState('')
-  const save = useAction(() => api('/time-off', { body: { userId, startDate: start, endDate: end, type, note } }))
+  const person = team.data?.find((p) => p.id === userId)
+  const paidAllowed = !!person && canHavePaidTimeOff(person)
+  const save = useAction(() => api('/time-off', { body: { userId, startDate: start, endDate: end, type: paidAllowed ? type : 'unpaid', note } }))
   return (
     <Modal
       open
@@ -169,9 +172,13 @@ function RequestModal({ storeId, onClose }: { storeId: number; onClose: () => vo
             <Input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
-        <Field label="Type">
-          <Segmented value={type} onChange={setType} options={[{ value: 'unpaid', label: 'Unpaid' }, { value: 'paid', label: 'Paid' }]} />
-        </Field>
+        {paidAllowed ? (
+          <Field label="Type">
+            <Segmented value={type} onChange={setType} options={[{ value: 'unpaid', label: 'Unpaid' }, { value: 'paid', label: 'Paid' }]} />
+          </Field>
+        ) : (
+          person && <div className="text-[12px] text-muted">Unpaid. Paid time off is for managers and above.</div>
+        )}
         <Field label="Note (optional)">
           <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>

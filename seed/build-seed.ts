@@ -1,4 +1,4 @@
-// Builds seed/seed.sql: the 15 stores from docs/stores.md, the six admins, SAMPLE regionals and crews,
+// Builds seed/seed.sql: the 15 stores from docs/stores.md, Headquarters (3 admins, 2 staff, 1 regional) and SAMPLE crews,
 // and a live-looking current week (shifts, punches, time off) relative to today.
 //
 //   PIN_PEPPER=... npm run seed:build     (the pepper must match the Worker's PIN_PEPPER)
@@ -7,7 +7,8 @@
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { addDays, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
-import type { Position, Role } from '../shared/constants'
+import { DEFAULT_SETTINGS, type Position, type Role } from '../shared/constants'
+import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 
 const TZ = 'America/Chicago'
 const pepper = process.env.PIN_PEPPER ?? readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/PIN_PEPPER=(.*)/)?.[1]?.trim()
@@ -21,7 +22,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -35,6 +36,8 @@ const stores = storeTable.map(([num, name, address, phone, wk, sat]) => {
   const [so, sc] = sat.split('–').map((x) => hm(x))
   return { id: Number(num), name, address, phone: phone === '—' ? null : phone, weekdayOpen: wo, weekdayClose: wc, saturdayOpen: so, saturdayClose: sc }
 })
+const HQ_ID = stores.length + 1
+insert('stores', { id: HQ_ID, name: 'Headquarters', address: 'Jonesboro, AR', phone: null, timezone: TZ, weekday_open: 0, weekday_close: 1440, saturday_open: 0, saturday_close: 1440, active: 1, kind: 'hq' })
 for (const s of stores)
   insert('stores', { id: s.id, name: s.name, address: s.address, phone: s.phone, timezone: TZ, weekday_open: s.weekdayOpen, weekday_close: s.weekdayClose, saturday_open: s.saturdayOpen, saturday_close: s.saturdayClose, active: 1 })
 
@@ -69,20 +72,15 @@ function addPerson(p: Omit<Person, 'id'>, extra: Record<string, unknown> = {}) {
   return person
 }
 
-// Admins (from CLAUDE.md). Phone numbers are placeholders; update them in Team → Admins before switching on real texts.
-for (const [first, last] of [['Robby', 'Myers'], ['Corey', 'Smith'], ['Dustin', 'Laster'], ['Larry', 'Billing'], ['Nathan', 'Maddox'], ['Caroline', 'Hockle']])
-  addPerson({ first, last, role: null, access: 'admin', storeId: null, wage: null, hire: null, pin: null })
-
-// SAMPLE regional managers (open question 6: real assignments TBD).
-const regionals: [string, string, number[]][] = [
-  ['Dana', 'Brooks', [1, 3, 7, 11, 12, 14]],
-  ['Marcus', 'Hale', [2, 4, 6, 10, 15]],
-  ['Tasha', 'Reed', [5, 8, 9, 13]],
-]
-for (const [first, last, ids] of regionals) {
-  const p = addPerson({ first, last, role: null, access: 'regional', storeId: null, wage: null, hire: '2021-03-01', pin: null })
-  for (const sid of ids) insert('regional_stores', { user_id: p.id, store_id: sid })
+// Headquarters (from CLAUDE.md). Phone numbers are placeholders; update them in Team before switching on real texts.
+// Three admins, two HQ staff (Corey is the accountant), and Nathan, the Regional Manager over every store.
+for (const [first, last, access] of [['Robby', 'Myers', 'admin'], ['Corey', 'Smith', 'crew'], ['Dustin', 'Laster', 'admin'], ['Larry', 'Billing', 'admin'], ['Nathan', 'Maddox', 'regional'], ['Caroline', 'Hockle', 'crew']] as const) {
+  const p = addPerson({ first, last, role: null, access, storeId: HQ_ID, wage: null, hire: null, pin: null })
+  if (access === 'regional') for (const s of stores) insert('regional_stores', { user_id: p.id, store_id: s.id })
 }
+// Corey (accountant) approves Headquarters timesheets.
+insert('settings', { key: 'hq', value: JSON.stringify({ timesheetApproverId: people.find((p) => p.first === 'Corey')!.id }) })
+
 
 const FIRST = ['Ava', 'Liam', 'Mia', 'Noah', 'Sofia', 'Ethan', 'Isabella', 'Lucas', 'Harper', 'Wyatt', 'Zoe', 'Logan', 'Lily', 'Caleb', 'Abigail', 'Owen', 'Ella', 'Jackson', 'Chloe', 'Levi', 'Grace', 'Eli', 'Avery', 'Carter', 'Nora', 'Hudson', 'Riley', 'Asher', 'Layla', 'Jaxon', 'Aubrey', 'Brooks', 'Addison', 'Grayson', 'Stella', 'Cooper', 'Hazel', 'Ryder', 'Violet', 'Jace']
 const LAST = ['Martinez', 'Johnson', 'Patel', 'Williams', 'Nguyen', 'Brown', 'Garcia', 'Davis', 'Wilson', 'Mitchell', 'Roberts', 'Moore', 'Campbell', 'Turner', 'Harris', 'Parker', 'Evans', 'Collins', 'Stewart', 'Morris', 'Rogers', 'Reed', 'Cook', 'Bell', 'Murphy', 'Bailey', 'Rivera', 'Cooper', 'Howard', 'Ward', 'Cox', 'Gray', 'James', 'Watson', 'Brooks', 'Kelly', 'Sanders', 'Price', 'Bennett', 'Wood']
@@ -106,8 +104,10 @@ let nameSeq = 0
 for (const s of stores) {
   const team: Person[] = []
   ROSTER.forEach(([role, wage, months], i) => {
-    const first = FIRST[(nameSeq * 17 + 5) % FIRST.length]
-    const last = LAST[(nameSeq * 13 + Math.floor(nameSeq / LAST.length) * 7 + 11) % LAST.length]
+    // The demo Crew account (first barista at the first store) is Caleb Farley.
+    const demoCrew = s.id === 1 && role === 'barista' && !team.some((p) => p.role === 'barista')
+    const first = demoCrew ? 'Caleb' : FIRST[(nameSeq * 17 + 5) % FIRST.length]
+    const last = demoCrew ? 'Farley' : LAST[(nameSeq * 13 + Math.floor(nameSeq / LAST.length) * 7 + 11) % LAST.length]
     nameSeq++
     const hire = addDays(today, -Math.round(months * 30.4) - ((s.id * 3 + i) % 9))
     const lastRaise = months > 12 ? addDays(today, -(((s.id + i) * 37) % 380)) : null
@@ -120,13 +120,16 @@ for (const s of stores) {
 // ---- Schedules: this week published, next week as a draft ----
 const thisWeek = mondayOf(today)
 const nextWeek = addDays(thisWeek, 7)
+// The pay period being finalized now: worked, punched, and (mostly) approved. Two stores run late.
+const payPeriod = lastEndedPeriod(today, DEFAULT_SETTINGS.payroll)
+const LATE_STORES = [3, 12]
 let shiftId = 1
 interface Shift { id: number; storeId: number; userId: number; date: string; start: number; end: number; segments: { position: Position; minutes: number }[] }
 const shifts: Shift[] = []
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
-  for (const week of [thisWeek, nextWeek]) {
-    insert('weeks', { store_id: s.id, week_start: week, status: week === thisWeek ? 'published' : 'draft', published_at: week === thisWeek ? now - 5 * 86_400_000 : null, edited_since_publish: 0 })
+  for (const week of [...payPeriod.weeks.filter((w) => w < thisWeek), thisWeek, nextWeek]) {
+    insert('weeks', { store_id: s.id, week_start: week, status: week === nextWeek ? 'draft' : 'published', published_at: week === nextWeek ? null : zonedToUtc(addDays(week, -5), 10 * 60, TZ), edited_since_publish: 0 })
     const load = new Map<number, number>()
     weekDays(week).forEach((date, di) => {
       const sat = weekdayIndex(date) === 5
@@ -163,7 +166,8 @@ for (const s of stores) {
 for (const sh of shifts)
   insert('shifts', { id: sh.id, store_id: sh.storeId, user_id: sh.userId, date: sh.date, starts_at: zonedToUtc(sh.date, sh.start, TZ), ends_at: zonedToUtc(sh.date, sh.end, TZ), segments: JSON.stringify(sh.segments), note: null, created_at: now })
 
-// ---- Punches for this week's past shifts (and anyone mid-shift right now) ----
+// ---- Punches for past shifts (and anyone mid-shift right now) ----
+const worked = new Map<string, number>() // userId:storeId:week -> minutes, for approvals
 const forgotDate = weekdayIndex(addDays(today, -1)) === 6 ? addDays(today, -2) : addDays(today, -1)
 const jitter = (seed: number) => ((seed * 7919) % 11) - 5
 for (const sh of shifts) {
@@ -177,13 +181,70 @@ for (const sh of shifts) {
   pun('clock_in', inAt)
   const mid = startsAt + (endsAt - startsAt) / 2
   const len = sh.end - sh.start
+  let breakMs = 0
   if (len >= 6 * 60 && mid < now) {
     pun('break_start', mid, { break_paid: 0 })
-    if (mid + 30 * 60_000 < now) pun('break_end', mid + 30 * 60_000)
+    if (mid + 30 * 60_000 < now) (pun('break_end', mid + 30 * 60_000), (breakMs = 30 * 60_000))
   }
   // One forgotten clock-out per store on the last workday, so "missed punches" has something to show.
-  const forgot = sh.date === forgotDate && sh.userId === shifts.find((x) => x.storeId === sh.storeId && x.date === sh.date)?.userId
-  if (endsAt < now && !forgot) pun('clock_out', endsAt + jitter(sh.id + 3) * 60_000)
+  // A late store also left one open at the end of the pay period.
+  const firstOnDay = sh.userId === shifts.find((x) => x.storeId === sh.storeId && x.date === sh.date)?.userId
+  const forgot = firstOnDay && (sh.date === forgotDate || (LATE_STORES[1] === sh.storeId && sh.date === addDays(payPeriod.end, -1)))
+  if (endsAt < now && !forgot) {
+    const outAt = endsAt + jitter(sh.id + 3) * 60_000
+    pun('clock_out', outAt)
+    const key = `${sh.userId}:${sh.storeId}:${mondayOf(sh.date)}`
+    worked.set(key, (worked.get(key) ?? 0) + Math.round((outAt - inAt - breakMs) / 60_000))
+  }
+}
+
+// ---- Approvals for the pay period being finalized ----
+{
+  const due = zonedToUtc(payPeriod.deadlineDate, payPeriod.deadlineMinutes, TZ)
+  const pastDue = deadlinePhase(payPeriod, today, Math.floor((now - zonedToUtc(today, 0, TZ)) / 60_000), DEFAULT_SETTINGS.payroll) === 'past'
+  for (const [key, minutes] of worked) {
+    const [userId, storeId, week] = key.split(':')
+    if (!payPeriod.weeks.includes(week)) continue
+    // Late stores approved their first week only.
+    if (LATE_STORES.includes(Number(storeId)) && week !== payPeriod.weeks[0]) continue
+    const manager = storeTeams.get(Number(storeId))![0]
+    insert('timesheet_approvals', { user_id: Number(userId), store_id: Number(storeId), week_start: week, approved_by: manager.id, approved_at: Math.min(now, due) - (3 + (Number(storeId) % 5)) * 3_600_000, worked_minutes: minutes })
+  }
+  if (pastDue)
+    for (const s of stores) {
+      const late = LATE_STORES.includes(s.id)
+      insert('pay_period_notices', { payday: payPeriod.payday, store_id: s.id, kind: 'late', detail: JSON.stringify({ finalized: !late, unapproved: late ? 6 : 0, needsFix: late && s.id === LATE_STORES[1] ? 1 : 0 }), at: due + 15 * 60_000 })
+      if (late) insert('audit_log', { actor_id: null, store_id: s.id, action: 'late', entity: 'pay_period', entity_id: `${s.id}:${payPeriod.payday}`, before: null, after: JSON.stringify({ open: 'unapproved timesheets' }), reason: null, at: due + 15 * 60_000 })
+    }
+}
+
+// ---- Availability and preferences ----
+// Most crew have availability set; one per store hasn't; one per store has a change waiting.
+{
+  const P = ['window', 'hot_bar', 'middle', 'line_buster', 'floater'] as const
+  const day = (on: boolean, from = 330, to = 1320, max = 480) => (on ? { on, windows: [{ from, to }], maxMinutes: max } : { on: false, windows: [] as { from: number; to: number }[], maxMinutes: 0 })
+  // Students in class mid-morning: open to 10a, then 1p to close.
+  const split = (max = 480) => ({ on: true, windows: [{ from: 330, to: 600 }, { from: 780, to: 1320 }], maxMinutes: max })
+  for (const s of stores) {
+    const team = storeTeams.get(s.id)!
+    const set = new Map<number, ReturnType<typeof day>[]>()
+    team.forEach((p, i) => {
+      if (i === 11) return // the newest trainee hasn't set availability yet
+      const student = i % 4 === 2 // students: class mid-morning Mon/Wed/Fri, afternoons Tue/Thu, all day Saturday
+      const days = [0, 1, 2, 3, 4, 5].map((d) => (student ? (d === 5 ? day(true, 360, 1260, 540) : d % 2 === 0 ? split() : day(true, 780, 1320, 480)) : day(d !== (i + s.id) % 6 || i === 0)))
+      const week = p.role === 'trainee' ? 24 : p.role === 'barista' || p.role === 'animal' ? 30 : 36
+      set.set(p.id, days)
+      insert('availability', { user_id: p.id, days: JSON.stringify(days), week_minutes: week * 60, set_at: addDays(today, -40 - ((i * 7 + s.id) % 60)), updated_at: now - 40 * 86_400_000 })
+      if (i % 3 !== 1) {
+        const positions = Object.fromEntries(P.map((x, k) => [x, (k + i + s.id) % 5 === 0 ? 'like' : (k * 2 + i) % 7 === 0 ? 'avoid' : 'ok']))
+        insert('preferences', { user_id: p.id, positions: JSON.stringify(positions), time: student ? 'pm' : i % 3 === 0 ? 'am' : 'any', updated_at: now - 10 * 86_400_000, updated_by: p.id })
+      }
+    })
+    // A barista asks to drop Tuesdays and cut back hours.
+    const asker = team[6]
+    const req = set.get(asker.id)!.map((d, k) => (k === 1 ? day(false) : d))
+    insert('availability_requests', { user_id: asker.id, store_id: s.id, days: JSON.stringify(req), week_minutes: 24 * 60, note: 'Starting a Tuesday night class in January, and need fewer hours.', status: 'pending', created_at: now - 26 * 3_600_000, decided_by: null, decided_at: null, decision_note: null })
+  }
 }
 
 // ---- Time off ----
@@ -191,11 +252,11 @@ let toId = 1
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
   const a = team[5]
-  const b = team[8]
+  const b = team[0] // the store manager: paid time off is for managers and above
   const c = team[3]
   insert('time_off', { id: toId++, user_id: a.id, store_id: s.id, start_date: addDays(nextWeek, 2), end_date: addDays(nextWeek, 3), type: 'unpaid', note: 'Family trip', status: 'pending', created_by: a.id, created_at: now - 86_400_000, decided_by: null, decided_at: null, decision_note: null })
   insert('time_off', { id: toId++, user_id: b.id, store_id: s.id, start_date: addDays(nextWeek, 9), end_date: addDays(nextWeek, 9), type: 'paid', note: 'Doctor appointment', status: 'pending', created_by: b.id, created_at: now - 3_600_000, decided_by: null, decided_at: null, decision_note: null })
-  insert('time_off', { id: toId++, user_id: c.id, store_id: s.id, start_date: addDays(nextWeek, 14), end_date: addDays(nextWeek, 18), type: 'paid', note: 'Vacation', status: 'approved', created_by: c.id, created_at: now - 9 * 86_400_000, decided_by: team[0].id, decided_at: now - 8 * 86_400_000, decision_note: null })
+  insert('time_off', { id: toId++, user_id: c.id, store_id: s.id, start_date: addDays(nextWeek, 14), end_date: addDays(nextWeek, 18), type: 'unpaid', note: 'Vacation', status: 'approved', created_by: c.id, created_at: now - 9 * 86_400_000, decided_by: team[0].id, decided_at: now - 8 * 86_400_000, decision_note: null })
 }
 
 // ---- Follow-ups and a raise request at each store ----
@@ -207,6 +268,39 @@ for (const s of stores) {
     const p = team[4]
     insert('raise_requests', { user_id: p.id, store_id: s.id, requested_by: team[0].id, from_role: 'animal', to_role: 'shift_leader', from_wage_cents: p.wage, to_wage_cents: (p.wage ?? 0) + 125, note: 'Has been running Saturday closes on their own and training new hires. Ready to lead.', status: 'pending', decided_by: null, decided_at: null, decision_note: null, created_at: now - 2 * 86_400_000 })
   }
+}
+
+// ---- Headquarters: clocked days so far this week, a day added later, notes, and time off ----
+{
+  const admins = people.filter((p) => p.storeId === HQ_ID)
+  const HQ_LAT = 35.842
+  const HQ_LON = -90.704
+  let n = 0
+  const hqPunch = (userId: number, type: 'clock_in' | 'clock_out', at: number, source: 'web' | 'self_entry') =>
+    insert('punches', { user_id: userId, store_id: HQ_ID, type, at, break_paid: null, source, device_id: null, deleted_at: null, created_at: at, lat: source === 'web' ? HQ_LAT : null, lon: source === 'web' ? HQ_LON : null })
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(thisWeek, i)).filter((d) => d < today)
+  for (const a of admins) {
+    for (const d of days) {
+      if (weekdayIndex(d) >= 5) continue // most of HQ is off on weekends
+      if (a.first === 'Robby' && d === days[0]) continue // Robby took Monday off (below)
+      const j = (k: number) => ((a.id * 7 + k * 13 + n++) % 11) - 5
+      const self = a.first === 'Larry' && d === days.at(-1)
+      hqPunch(a.id, 'clock_in', zonedToUtc(d, 8 * 60 + j(1), TZ), self ? 'self_entry' : 'web')
+      hqPunch(a.id, 'clock_out', zonedToUtc(d, 12 * 60 + j(2), TZ), self ? 'self_entry' : 'web')
+      hqPunch(a.id, 'clock_in', zonedToUtc(d, 12 * 60 + 45 + j(3), TZ), self ? 'self_entry' : 'web')
+      hqPunch(a.id, 'clock_out', zonedToUtc(d, 17 * 60 + j(4), TZ), self ? 'self_entry' : 'web')
+    }
+  }
+  // Someone clocked in this morning and is still working.
+  const dustin = admins.find((p) => p.first === 'Dustin')!
+  if (now > zonedToUtc(today, 8 * 60, TZ)) hqPunch(dustin.id, 'clock_in', zonedToUtc(today, 8 * 60 + 2, TZ), 'web')
+  if (days.length) insert('day_notes', { user_id: dustin.id, date: days.at(-1), note: 'Reviewed Conway labor numbers with Robby. Started the January schedule template.', updated_at: now })
+  const robby = admins.find((p) => p.first === 'Robby')!
+  const nathan = admins.find((p) => p.first === 'Nathan')!
+  const offRow = (u: Person, start: string, end: string, type: 'paid' | 'unpaid', note: string) =>
+    insert('time_off', { id: toId++, user_id: u.id, store_id: HQ_ID, start_date: start, end_date: end, type, note, status: 'approved', created_by: u.id, created_at: now - 5 * 86_400_000, decided_by: u.id, decided_at: now - 5 * 86_400_000, decision_note: 'Headquarters: recorded by employee' })
+  offRow(robby, thisWeek, thisWeek, 'paid', 'Dentist')
+  offRow(nathan, addDays(today, 1), addDays(today, 2), 'paid', 'Family trip')
 }
 
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')

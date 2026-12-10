@@ -53,6 +53,8 @@ Crew runs in the Shadrach's Cloudflare account (robby@shadrachscoffee.com). Clou
 - Build command: `npm run build`
 - Deploy command: `npx wrangler d1 migrations apply crew-db --remote && npx wrangler deploy`
 
+Pushes to any other branch build a **Preview** (`npx wrangler preview`), named after the branch. Previews use their own database, `crew-preview-db` (demo data, never live data), set in the `previews` block of `wrangler.jsonc`. Their `PIN_PEPPER` is on the shared Preview base config (`npx wrangler preview base-config secret put PIN_PEPPER`). Database commands don't read the `previews` block, so to migrate or re-seed `crew-preview-db`, point Wrangler at a config whose `d1_databases` lists it.
+
 To deploy by hand instead:
 
 ```bash

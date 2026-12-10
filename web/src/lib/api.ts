@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import type { Access, Position, PunchType, Role, Settings } from '../../../shared/constants'
+import type { Availability, Preferences } from '../../../shared/availability'
 
 export class ApiError extends Error {
   constructor(
@@ -52,12 +53,14 @@ export interface Store {
   weekdayClose: number
   saturdayOpen: number
   saturdayClose: number
+  kind?: 'store' | 'hq'
 }
 
 export interface Me {
   user: { id: number; access: Access; storeId: number | null; regionalStoreIds: number[]; firstName: string; lastName: string; phone: string; role: Role | null; hasPin: boolean }
   managedStores: Store[]
   homeStore: Store | null
+  hq: { member: boolean; approver: boolean; canSeeTimesheets: boolean }
   canSeeReportCards: boolean
   authMode: 'demo' | 'twilio'
 }
@@ -95,6 +98,9 @@ export interface SchedulePayload {
   people: { id: number; name: string; firstName: string; role: Role | null }[]
   shifts: Shift[]
   timeOff: { id: number; userId: number; startDate: string; endDate: string; status: 'approved' | 'pending'; type: string }[]
+  availability: Record<number, (Availability & { setAt: string }) | null>
+  preferences: Record<number, Preferences>
+  pendingUserIds: number[]
 }
 
 export interface Person {

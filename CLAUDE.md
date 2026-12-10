@@ -9,6 +9,8 @@ This is a **fresh build**. An earlier HTML prototype existed (see `STATUS.md` fo
 - **Design:** follow `documents/DESIGN-SYSTEM.md` for every visual decision (colors, type, spacing, components). Don't invent styles that aren't in it; if something is missing, ask.
 - **Logos:** `img/` (`CircleS-LightMode.svg`, `CircleS-DarkMode.svg`, `FuelSoul.svg`)
 - **Stores:** `docs/stores.md` (seed data for all 15 locations)
+- **Roadmap:** `docs/ROADMAP.md` (what's done, what's waiting on Robby, which feature branch comes next). Read it at the start of a session; update it when a branch is merged or a decision is made.
+- **Feature specs (proposed, pending Robby's OK):** `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
 - **Prototype:** `reference/Crew Scheduler.html` is the earlier single-file prototype (sample data, saves only to the browser). Open it to see how screens and flows were meant to work: schedule builder, hybrid shifts, time-off approval, raise approvals, report cards. Use it for **behavior and layout ideas only**. Don't copy its code, data structures, or styling; the design system replaces its look, and it has no time clock.
 
 ---
@@ -45,10 +47,12 @@ If a choice here turns out to be a poor fit, explain why and propose an alternat
 ### Access levels
 | Access | Who | Sees |
 |---|---|---|
-| **Admin** | Robby Myers, Corey Smith, Dustin Laster, Larry Billing, Nathan Maddox, Caroline Hockle | Everything, all stores |
-| **Regional Manager** | Assigned per store (see `docs/stores.md`) | Only their assigned stores |
+| **Admin** | Robby Myers, Dustin Laster, Larry Billing | Everything, all stores, including HQ timesheets |
+| **Regional Manager** | Nathan Maddox (all stores, for now) | Only their assigned stores |
 | **Store Manager** | The person with the Manager role at a store | Only their store |
 | **Crew** | Everyone else | Their own schedule, time off, and punches |
+
+**Headquarters** is a location (`stores.kind = 'hq'`, Jonesboro, AR), not a store: no schedule, no regional, no tablet. The admins, Nathan, Corey Smith and Caroline Hockle work there. HQ staff who aren't admins (Corey, Caroline) see only **My week** (clock in/out, notes) and **Time off** (recorded, auto-approved, paid or unpaid). Corey, the accountant, also approves HQ timesheets (`settings.hq.timesheetApproverId`).
 
 ### Employee roles (job titles)
 In order of seniority:
@@ -72,7 +76,22 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Phone number → text code → signed in.
 - Only phone numbers already added by a manager or admin can sign in. No self-signup.
 
-### 2. Time clock (store tablet)
+### 2. Time clock
+
+**Where hours come from** *(decided by Dustin, Dec 9, 2026; confirm with Robby)*
+
+| Who | In-shop hours | Work outside the shop |
+|---|---|---|
+| **Store crew** (Trainee through Assistant Manager) | **Touchpoint** (they keep clocking in on the POS) | n/a |
+| **Store Managers** | **Touchpoint** | **Crew clock-in** (admin time, see `docs/manager-admin-time.md`) |
+| **Headquarters staff** | n/a | **Crew clock-in** (always) |
+
+- Touchpoint stays the time clock in the shops. Store hours reach Crew through the **Touchpoint Timecard Audit Log import** (`docs/touchpoint-import.md`), and that import feeds timesheets, attendance and payroll for store staff.
+- Crew's own clock-in is for HQ staff and for managers' admin time only. Both use the self clock-in on their own device (the pattern already built for HQ).
+- A manager's in-shop (Touchpoint) and admin (Crew) time must not overlap. Flag any overlap for review.
+- **The store tablet kiosk below is already built but is not the store time clock.** Don't build more on it. Robby decides whether to remove it or keep it for something else.
+
+The original tablet design, kept for reference:
 - One shared tablet per store, running Crew in a locked "kiosk" view.
 - A manager or admin registers a tablet to a store once. After that it shows only the clock-in screen for that store.
 - Employees enter a **personal PIN** to: clock in, start break, end break, clock out.
@@ -93,8 +112,11 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Hard rules: no overlapping shifts, no shifts on approved time off, 12-hour max per shift.
 - Shifts may start before opening and end after closing (prep and cleanup). Exact limits TBD.
 
+- **Availability** (Me → Availability): each person's weekly Mon–Sat availability (a day can be split into up to 3 blocks, e.g. 5:30a–10a and 1p–10p for students), max hours per day, and hours wanted per week. Set once directly; later changes are requests the store manager approves or denies (deny needs a note). Scheduling outside availability is a soft warning, not a block.
+- **Position & shift preferences:** Favorite / Fine / Rather not per position, plus mornings / evenings / no preference. Employees or managers change them any time; shown on the schedule and team list. Not guarantees.
+
 ### 4. Time off
-- Request types: **paid** and **unpaid**.
+- Request types: **paid** and **unpaid**. Only **Store Managers and above** (Regional Managers, Admins/HQ) can take paid time off; everyone else requests unpaid. Enforced by the API.
 - Employees request; the **store manager** approves or denies.
 - Managers can enter a request for an employee.
 - When approving a request that overlaps shifts, the manager chooses **Approve & remove shifts** or **Approve, keep shifts**.
@@ -107,7 +129,7 @@ Role (job title) and access level are separate fields. For example, an Admin may
   - Everyone else: review every 180 days, raise-eligible every 365 days
   - Show as "due" 14 days ahead
 - Follow-ups: employee, note, due date, done.
-- **Wages are visible to Store Managers (their store), Regional Managers (their stores), and Admins only.**
+- **Wages are visible to Store Managers (their store), Regional Managers (their stores), Admins, and the accountant (Corey, the HQ timesheet approver) in the payroll report only.**
 
 ### 6. Raise & promotion approvals
 - Store Managers **cannot** change wages or roles directly. They submit a **recommendation**: new role and/or new wage, plus a required note.
@@ -141,7 +163,15 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Schedule published, time-off decision, new raise request for a regional, missed punch for a manager.
 
 ### 11. Payroll export
+- **Pay periods:** every two weeks, paid Fridays (e.g., Dec 11 and Dec 25, 2026). A payday pays the two Mon–Sun weeks ending the Sunday before (Dec 11 pays Nov 23 – Dec 6). Settings: `payroll`.
+- **Deadline:** store managers approve every timesheet and fix missing clock-outs, and HQ staff close out their own time, by **Tuesday 12:00 PM** of payday week.
+- Reminders go to managers (and HQ staff with open time) Monday and Tuesday at 8 AM. At the deadline, any location not finalized is **logged as late** (audit log + `pay_period_notices`) and its Regional Manager is texted; Corey is texted for HQ. Late stays marked even after it's finished.
+- **Payroll report:** Corey (accountant) and admins see every location's status and hours per person per week and export all locations as one CSV. Regionals see their stores; managers see a banner on their dashboard.
 - Export approved hours per pay period. The payroll provider and format are TBD. Build the export so the format can be added later without reworking timesheets.
+
+### 12. Promo days *(proposed by Dustin, confirm scope with Robby)*
+- Regional Managers enter promo days for their stores. Managers are alerted, the schedule grid highlights the day, and crew members see the promo on My schedule.
+- Full spec: **`docs/promos.md`**. Read it before building anything that touches promos, store hours/holidays alerts, or the employee schedule view.
 
 ---
 
@@ -161,7 +191,7 @@ Reviews, raise-eligibility tracking, follow-ups, raise & promotion approvals.
 **Phase 4: Performance**
 Touchpoint import, report cards, insights, regional overview.
 
-**Later ideas (don't build yet):** auto-suggested schedules from report cards and heat map; labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
+**Later ideas (don't build yet):** auto-suggested schedules from report cards and heat map (the prototype's working version is specced in **`docs/auto-schedule.md`**; Dustin wants to move it up, pending Robby's OK); labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
 
 ---
 
@@ -171,10 +201,10 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 
 1. **Break rules:** lengths, paid vs. unpaid, when required. (Stores are in AR, TN, MS.)
 2. **Employees under 18:** whether there are any, and the hour limits that apply.
-3. **Paid time off policy:** who earns it, how much, carryover; whether payroll already tracks balances.
+3. **Paid time off policy:** who earns it is settled (Store Managers and above). Still open: how much, carryover, and whether payroll already tracks balances.
 4. **Overtime:** confirm over 40 hours/week; whether to warn before someone reaches it.
-5. **Payroll provider, pay period, and export format.**
-6. **Regional assignments** for each store.
+5. **Payroll provider and export format.** Pay period and deadline are settled (see Feature 11).
+6. **Regional assignments** for each store. For now Nathan Maddox oversees all of them.
 7. **Admin approval:** do Regional Managers' wage/role changes need Admin approval?
 8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?
 9. **Shift limits around opening hours:** how early before opening and how late after closing.

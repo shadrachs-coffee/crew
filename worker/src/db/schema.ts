@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, real, index, uniqueIndex, primaryKey } from 'drizzle-orm/sqlite-core'
 
 // Conventions: timestamps are UTC epoch milliseconds; money is integer cents; durations are minutes.
 // Calendar dates (business days, hire dates) are 'YYYY-MM-DD' strings in the store's local time zone.
@@ -15,6 +15,8 @@ export const stores = sqliteTable('stores', {
   saturdayOpen: integer('saturday_open').notNull(),
   saturdayClose: integer('saturday_close').notNull(),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  // 'hq' is Headquarters: no schedule, tablet or regional; its people clock in from their own devices.
+  kind: text('kind', { enum: ['store', 'hq'] }).notNull().default('store'),
 })
 
 export const users = sqliteTable(
@@ -135,12 +137,28 @@ export const punches = sqliteTable(
     type: text('type', { enum: ['clock_in', 'break_start', 'break_end', 'clock_out'] }).notNull(),
     at: integer('at').notNull(), // UTC ms
     breakPaid: integer('break_paid', { mode: 'boolean' }), // only on break_start
-    source: text('source', { enum: ['kiosk', 'manager'] }).notNull(),
+    // kiosk: store tablet. manager: a manager's fix. web: HQ person clocking in live. self_entry: HQ person adding time afterwards.
+    source: text('source', { enum: ['kiosk', 'manager', 'web', 'self_entry'] }).notNull(),
     deviceId: text('device_id'),
+    // Approximate location of a live web punch (rounded to ~100 m), when the browser shared it.
+    lat: real('lat'),
+    lon: real('lon'),
     deletedAt: integer('deleted_at'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('punches_user_at_idx').on(t.userId, t.at), index('punches_store_at_idx').on(t.storeId, t.at)],
+)
+
+/** One free-text note per person per day (HQ day notes). */
+export const dayNotes = sqliteTable(
+  'day_notes',
+  {
+    userId: integer('user_id').notNull().references(() => users.id),
+    date: text('date').notNull(),
+    note: text('note').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.date] })],
 )
 
 export const timesheetApprovals = sqliteTable(
@@ -215,4 +233,61 @@ export const notifications = sqliteTable('notifications', {
   status: text('status', { enum: ['sent', 'logged', 'failed'] }).notNull(),
   error: text('error'),
   createdAt: integer('created_at').notNull(),
+})
+
+/** Pay-period reminders and late notices already sent, so the hourly job sends each once. Late rows are the log of missed deadlines. */
+export const payPeriodNotices = sqliteTable(
+  'pay_period_notices',
+  {
+    payday: text('payday').notNull(),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    kind: text('kind', { enum: ['reminder_1', 'reminder_2', 'late'] }).notNull(),
+    detail: text('detail'), // JSON: counts at the time
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.payday, t.storeId, t.kind] })],
+)
+
+/** Each person's weekly availability (Mon–Sat). Set once by the employee; later changes go through availabilityRequests. */
+export const availability = sqliteTable('availability', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  days: text('days', { mode: 'json' }).notNull().$type<import('../../../shared/availability').AvailabilityDay[]>(), // 6 entries, Mon–Sat
+  weekMinutes: integer('week_minutes').notNull(), // hours they'd like per week
+  setAt: text('set_at').notNull(), // date it was set or last approved
+  updatedAt: integer('updated_at').notNull(),
+})
+
+export const availabilityRequests = sqliteTable(
+  'availability_requests',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    days: text('days', { mode: 'json' }).notNull().$type<import('../../../shared/availability').AvailabilityDay[]>(),
+    weekMinutes: integer('week_minutes').notNull(),
+    note: text('note').notNull(),
+    status: text('status', { enum: ['pending', 'approved', 'denied', 'withdrawn'] }).notNull(),
+    createdAt: integer('created_at').notNull(),
+    decidedBy: integer('decided_by').references(() => users.id),
+    decidedAt: integer('decided_at'),
+    decisionNote: text('decision_note'),
+  },
+  (t) => [index('availability_requests_store_idx').on(t.storeId, t.status), index('availability_requests_user_idx').on(t.userId)],
+)
+
+/** Position and shift-time preferences. Anyone can change their own any time; managers can too. Not guarantees. */
+export const preferences = sqliteTable('preferences', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  positions: text('positions', { mode: 'json' }).notNull().$type<Record<string, import('../../../shared/availability').PositionPref>>(),
+  time: text('time', { enum: ['am', 'pm', 'any'] }).notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  updatedBy: integer('updated_by').references(() => users.id),
 })

@@ -6,6 +6,8 @@ import { useApp } from '../App'
 import { api, useAction, useApi, type FollowUp, type Person, type RaiseRequest } from '../lib/api'
 import { localToday } from '../lib/util'
 import { Button, Checkbox, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, PageHeader, Pill, Row, Segmented, Select, Textarea, toast, type Status } from '../ui/kit'
+import { PreferencesModal } from './Availability'
+import { preferenceSummary, type Availability, type Preferences } from '../../../shared/availability'
 
 const dollarsToCents = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100))
 const centsToDollars = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2))
@@ -33,6 +35,8 @@ export function TeamPage() {
 
   const teamPath = !store ? null : scope === 'admins' ? '/team?storeId=admins' : `/team?storeId=${store.id}${showFormer ? '&inactive=1' : ''}`
   const team = useApi<Person[]>(teamPath)
+  const avail = useApi<{ availability: Record<number, Availability | null>; preferences: Record<number, Preferences>; pendingUserIds: number[] }>(store ? `/availability/store?storeId=${store.id}` : null)
+  const [prefsFor, setPrefsFor] = useState<Person | null>(null)
   if (!store) return null
   const people = team.data ?? []
   const reviewsDue = people.filter((p) => p.reviewDue).length
@@ -85,6 +89,13 @@ export function TeamPage() {
               <Row
                 key={p.id}
                 onClick={() => setSelected(p)}
+                actions={
+                  scope === 'store' && p.active ? (
+                    <Button size="sm" variant="ghost" onClick={() => setPrefsFor(p)}>
+                      Preferences
+                    </Button>
+                  ) : undefined
+                }
                 attention={!!(p.reviewDue === 'overdue' || p.raiseDue === 'overdue')}
                 title={
                   <span className={p.active ? '' : 'text-faint'}>
@@ -98,7 +109,10 @@ export function TeamPage() {
                   <DuePill label="Review" state={p.reviewDue} date={p.nextReview} />
                   <DuePill label="Raise" state={p.raiseDue} date={p.nextRaise} />
                   {p.storeId != null && !p.hasPin && <Pill status="neutral">No PIN</Pill>}
+                  {scope === 'store' && p.active && avail.data && !avail.data.availability[p.id] && p.access !== 'manager' && <Pill status="pending">Availability not set</Pill>}
+                  {avail.data?.pendingUserIds.includes(p.id) && <Pill status="info">Availability change waiting</Pill>}
                 </div>
+                {scope === 'store' && avail.data?.preferences[p.id] && <div className="mt-1 text-[12px] text-muted">{preferenceSummary(avail.data.preferences[p.id])}</div>}
               </Row>
             ))}
           </div>
@@ -108,6 +122,7 @@ export function TeamPage() {
       {tab === 'raises' && <StoreRaises storeId={store.id} />}
 
       {selected && <PersonModal person={selected} onClose={() => setSelected(null)} />}
+      {prefsFor && <PreferencesModal userId={prefsFor.id} name={prefsFor.name} initial={avail.data?.preferences[prefsFor.id] ?? null} onClose={() => setPrefsFor(null)} />}
       {adding && <AddPersonModal onClose={() => setAdding(false)} />}
     </div>
   )

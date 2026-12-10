@@ -4,6 +4,8 @@ import { fmtDate, fmtDateLong, fmtMinutesOfDay, fmtWeek } from '../../../shared/
 import { useApp } from '../App'
 import { api, useAction, useApi, type FollowUp, type MissedPunch, type RaiseRequest, type Shift, type Store, type TimeOffRequest } from '../lib/api'
 import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar, Stat, toast } from '../ui/kit'
+import { PayPeriodBanner } from './Payroll'
+import { AvailabilityRequestsPanel } from './Availability'
 
 interface Dash {
   store: Store
@@ -41,6 +43,7 @@ export function DashboardPage() {
     <div className="animate-fade-in">
       <PageHeader title={store.name} subtitle={fmtDateLong(d.today)} actions={<Button variant="primary" icon="calendar" onClick={() => navigate('/schedule')}>Open schedule</Button>} />
 
+      <PayPeriodBanner storeId={store.id} />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Time off requests" value={d.timeOff.length} attention={d.timeOff.length > 0} onClick={() => navigate('/time-off')} />
         <Stat label="Missed punches" value={d.missed.length} attention={d.missed.length > 0} onClick={() => navigate('/timesheets')} />
@@ -49,6 +52,7 @@ export function DashboardPage() {
         <Stat label="Follow-ups due" value={followDue.length} />
       </div>
 
+      <AvailabilityRequestsPanel storeId={store.id} />
       <Panel title="Schedule built ahead" className="mb-5" actions={<span className="text-[12px] text-muted">13 weeks</span>}>
         <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7 lg:grid-cols-13">
           {(weeks.data ?? []).map((w, i) => (

@@ -31,6 +31,7 @@ import {
   growthSchedule,
   isValidPin,
 } from '../../../shared/rules'
+import { hqStore } from './hq'
 
 type UserRow = typeof schema.users.$inferSelect
 
@@ -106,7 +107,8 @@ teamRoutes.post('/', async (c) => {
   const access = (b.access ?? 'crew') as UserRow['access']
   if (!ACCESS.includes(access)) fail(422, 'Unknown access level.')
   if (access !== 'crew' && access !== 'manager' && user.access !== 'admin') fail(403, 'Only admins can add admins and regional managers.')
-  const storeId = access === 'admin' || access === 'regional' ? null : intParam(String(b.storeId), 'store')
+  // Admins work at Headquarters; regionals have no home store.
+  const storeId = access === 'admin' ? ((await hqStore(db))?.id ?? null) : access === 'regional' ? null : intParam(String(b.storeId), 'store')
   if (storeId != null) requireManager(user, storeId)
   const role = b.role ?? null
   if (role != null && !ROLES.includes(role)) fail(422, 'Unknown role.')

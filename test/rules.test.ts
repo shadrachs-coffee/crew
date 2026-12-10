@@ -5,6 +5,7 @@ import {
   allowedActions,
   buildSessions,
   canDecideRaise,
+  canHavePaidTimeOff,
   canEditPayAndRole,
   canManageStore,
   canRecommendRaise,
@@ -313,5 +314,18 @@ describe('reviews & raises', () => {
   it('computes percent increase', () => {
     expect(percentChange(1500, 1575)).toBe(5)
     expect(percentChange(null, 1500)).toBeNull()
+  })
+})
+
+describe('canHavePaidTimeOff', () => {
+  it('allows Store Managers and above', () => {
+    expect(canHavePaidTimeOff({ access: 'admin', role: null })).toBe(true)
+    expect(canHavePaidTimeOff({ access: 'regional', role: null })).toBe(true)
+    expect(canHavePaidTimeOff({ access: 'manager', role: 'manager' })).toBe(true)
+    expect(canHavePaidTimeOff({ access: 'crew', role: 'manager' })).toBe(true)
+  })
+  it('keeps everyone else to unpaid', () => {
+    for (const role of ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager'] as const) expect(canHavePaidTimeOff({ access: 'crew', role })).toBe(false)
+    expect(canHavePaidTimeOff({ access: 'crew', role: null })).toBe(false)
   })
 })

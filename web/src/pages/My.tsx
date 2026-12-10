@@ -1,11 +1,15 @@
 import { useState } from 'react'
-import { POSITION_LABEL } from '../../../shared/constants'
+import { POSITION_LABEL, ROLE_LABEL, type Role } from '../../../shared/constants'
 import { addDays, fmtDate, fmtDuration, fmtMinutesOfDay, fmtTimeIn, mondayOf } from '../../../shared/dates'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Shift, type TimeOffRequest, type TimesheetRow } from '../lib/api'
 import { localToday, useWeekParam } from '../lib/util'
 import { Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Row, SegmentBar, Segmented, Stat, Textarea, toast, type Status } from '../ui/kit'
+import { canHavePaidTimeOff } from '../../../shared/rules'
+import { weatherTip } from '../../../shared/weather'
+import { useForecast, WeatherLine } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
+import { Link } from 'wouter'
 
 type MyShift = Shift & { storeName: string; with: string[] }
 
@@ -14,6 +18,7 @@ interface MySchedule {
   days: string[]
   published: boolean
   shifts: MyShift[]
+  everyone: (Shift & { name: string; role: Role | null; mine: boolean })[]
   timeOff: TimeOffRequest[]
 }
 
@@ -26,15 +31,93 @@ export function MySchedulePage() {
   const { me } = useApp()
   const [week, setWeek] = useWeekParam()
   const q = useApi<MySchedule>(`/me/schedule?week=${week}`)
+  const avail = useApi<{ availability: unknown }>('/availability/me')
   const d = q.data
   const total = d?.shifts.reduce((a, s) => a + s.segments.reduce((b, x) => b + x.minutes, 0), 0) ?? 0
   const today = localToday()
+  const forecast = useForecast(me.user.storeId)
+  const [view, setView] = useState<'me' | 'everyone'>(() => (localStorage.getItem('crew.mySchedule.view') === 'everyone' ? 'everyone' : 'me'))
+  const pickView = (v: 'me' | 'everyone') => (setView(v), localStorage.setItem('crew.mySchedule.view', v))
 
   return (
     <div className="animate-fade-in">
-      <PageHeader title="My schedule" subtitle={d ? `${d.shifts.length} shifts · ${fmtDuration(total)} this week` : undefined} actions={<WeekPicker week={week} onChange={setWeek} back={4} ahead={13} />} />
+      <PageHeader
+        title="My schedule"
+        subtitle={d ? `${d.shifts.length} shifts · ${fmtDuration(total)} this week` : undefined}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              value={view}
+              onChange={pickView}
+              options={[
+                { value: 'me', label: 'Just me' },
+                { value: 'everyone', label: 'Everyone' },
+              ]}
+            />
+            <WeekPicker week={week} onChange={setWeek} back={4} ahead={13} />
+          </div>
+        }
+      />
+      {avail.data && !avail.data.availability && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border border-line bg-surface p-3 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
+          <div>
+            <div className="font-medium">Set your availability</div>
+            <div className="text-muted">so your manager knows when you can work.</div>
+          </div>
+          <Link href="/my/availability" className="text-[13px] font-medium text-accent hover:underline">
+            Set availability
+          </Link>
+        </div>
+      )}
       {q.isLoading || !d ? (
         <Loading />
+      ) : view === 'everyone' ? (
+        !d.published ? (
+          <Empty title="This week isn't posted yet." icon="calendar">
+            You'll see everyone's shifts once your manager publishes the week.
+          </Empty>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {d.days.map((day) => {
+              const shifts = d.everyone.filter((s) => s.date === day)
+              const isToday = day === today
+              return (
+                <section
+                  key={day}
+                  className="rounded-xl border bg-surface p-3.5"
+                  style={isToday ? { background: 'var(--accent-wash)', borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' } : undefined}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[14.5px] font-medium">
+                      {fmtDate(day, true)}
+                      {isToday && <span className="ml-2 text-[12px] font-medium text-accent">Today</span>}
+                    </div>
+                    <span className="text-[12.5px] text-muted">{shifts.length ? `${shifts.length} working` : 'Nobody scheduled'}</span>
+                  </div>
+                  {shifts.length > 0 && (
+                    <div className="mt-2 flex flex-col">
+                      {shifts.map((s) => (
+                        <div key={s.id} className="grid grid-cols-[7.5rem_1fr] items-center gap-x-3 border-t border-line py-2 first:border-0 sm:grid-cols-[8.5rem_10rem_1fr]">
+                          <span className="text-[13px] tabular-nums">
+                            {fmtMinutesOfDay(s.startMin)} – {fmtMinutesOfDay(s.endMin)}
+                          </span>
+                          <span className={s.mine ? 'text-[13.5px] font-semibold text-accent' : 'text-[13.5px]'}>
+                            {s.mine ? 'You' : s.name}
+                            {s.role && <span className="ml-1.5 text-[12px] font-normal text-faint">{ROLE_LABEL[s.role]}</span>}
+                          </span>
+                          <div className="col-span-2 mt-1 flex flex-col gap-1 sm:col-span-1 sm:mt-0">
+                            <SegmentBar segments={s.segments} className="h-1.5" />
+                            <span className="text-[12px] text-muted">{segmentText(s)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )
+            })}
+          </div>
+        )
       ) : d.shifts.length === 0 && !d.published ? (
         <Empty title="Your schedule for this week isn't posted yet." icon="calendar">
           You'll get a text when your manager publishes it.
@@ -45,6 +128,8 @@ export function MySchedulePage() {
             const shifts = d.shifts.filter((s) => s.date === day)
             const off = d.timeOff.find((t) => t.startDate <= day && day <= t.endDate)
             const isToday = day === today
+            const wx = forecast.get(day)
+            const tip = wx && shifts.length ? weatherTip(wx, shifts[0].startMin) : ''
             return (
               <section
                 key={day}
@@ -77,6 +162,8 @@ export function MySchedulePage() {
                     {s.note && <div className="text-[12.5px] text-muted">Note: {s.note}</div>}
                   </div>
                 ))}
+                {wx && <WeatherLine day={wx} className="mt-2.5" />}
+                {tip && <div className="mt-1.5 text-[12.5px] font-medium text-accent">{tip}</div>}
               </section>
             )
           })}
@@ -148,12 +235,14 @@ export function MyTimeOffPage() {
 }
 
 function RequestModal({ onClose }: { onClose: () => void }) {
+  const { me } = useApp()
+  const paidAllowed = canHavePaidTimeOff(me.user)
   const tomorrow = addDays(localToday(), 1)
   const [startDate, setStart] = useState(tomorrow)
   const [endDate, setEnd] = useState(tomorrow)
   const [type, setType] = useState<'paid' | 'unpaid'>('unpaid')
   const [note, setNote] = useState('')
-  const save = useAction(() => api('/time-off', { body: { startDate, endDate, type, note } }))
+  const save = useAction(() => api('/time-off', { body: { startDate, endDate, type: paidAllowed ? type : 'unpaid', note } }))
   return (
     <Modal
       open
@@ -186,16 +275,20 @@ function RequestModal({ onClose }: { onClose: () => void }) {
           </Field>
         </div>
         <div className="text-[12px] text-muted">Stores are always closed Sundays, so you don't need to request them.</div>
-        <Field label="Type">
-          <Segmented
-            value={type}
-            onChange={setType}
-            options={[
-              { value: 'unpaid', label: 'Unpaid' },
-              { value: 'paid', label: 'Paid' },
-            ]}
-          />
-        </Field>
+        {paidAllowed ? (
+          <Field label="Type">
+            <Segmented
+              value={type}
+              onChange={setType}
+              options={[
+                { value: 'unpaid', label: 'Unpaid' },
+                { value: 'paid', label: 'Paid' },
+              ]}
+            />
+          </Field>
+        ) : (
+          <div className="text-[12px] text-muted">This request is for unpaid time off. Paid time off is for managers and above.</div>
+        )}
         <Field label="Note (optional)">
           <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Family trip" />
         </Field>
