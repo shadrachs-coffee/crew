@@ -112,3 +112,4 @@ These are CLAUDE.md open questions that block launch, not features:
 | Dec 10, 2026 | Automatic follow-ups: new hires at 2 weeks and 1 month; Animals, Shift Leaders and Assistant Managers every 2 months; anyone with more than 3 late clock-ins (over 5 min) in 30 days, counted from the Touchpoint timecard import | Dustin | CLAUDE.md feature 5, attendance.md |
 | Dec 10, 2026 | Trainees get a follow-up every 2 weeks while they're a Trainee (replaces the new-hire 2-week and 1-month ones for Trainees) | Dustin | CLAUDE.md feature 5 |
 | Dec 10, 2026 | Manager report for regionals and admins: time as Trainee and turnover per Store Manager; deactivating someone now asks for their last day and why they left | Dustin | CLAUDE.md feature 9 |
+| Dec 10, 2026 | Removed the 2-week and 1-month new-hire follow-ups; the Trainee 2-week check-in covers new people | Dustin | CLAUDE.md feature 5 |

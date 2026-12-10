@@ -101,7 +101,6 @@ export function FollowUpsTab({ storeId, people, openId }: { storeId: number; peo
           <Eyebrow className="mb-2">Added automatically</Eyebrow>
           <ul className="flex list-disc flex-col gap-1 pl-4">
             <li>Trainees: every 2 weeks.</li>
-            <li>Other new team members: 2 weeks and 1 month after their hire date.</li>
             <li>Animals, Shift Leaders and Assistant Managers: every 2 months.</li>
             <li>More than 3 late clock-ins (over 5 min) in 30 days, from Touchpoint timecards.</li>
           </ul>

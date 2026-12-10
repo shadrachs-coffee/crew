@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseCsv } from '../shared/csv'
 import { analyzeTimecards, parseTouchpointTime, touchpointName, type TimecardAnalysis } from '../shared/touchpoint'
-import { DEFAULT_FOLLOW_UP_RULES as R, lateTrigger, minutesLate, newHireFollowUps, nextRoleCheckin, nextTraineeCheckin } from '../shared/followups'
+import { DEFAULT_FOLLOW_UP_RULES as R, lateTrigger, minutesLate, nextRoleCheckin, nextTraineeCheckin } from '../shared/followups'
 
 // Made-up people only: real Touchpoint exports must never be committed (the repo is public).
 const HEADER = 'Employee Name,Action,Role ID,Shift ID,Action Time,Shift Start,Shift End'
@@ -78,17 +78,6 @@ describe('automatic follow-ups', () => {
     expect(lateTrigger(['2026-10-01', '2026-11-10', '2026-11-12', '2026-11-20', '2026-12-01'], null, R)?.date).toBe('2026-12-01')
     // Lates already covered by the last late follow-up don't count again
     expect(lateTrigger(['2026-11-01', '2026-11-10', '2026-11-20', '2026-11-30', '2026-12-02'], '2026-11-30', R)).toBeNull()
-  })
-
-  it('new hires get 2-week and 1-month follow-ups during their first month', () => {
-    expect(newHireFollowUps({ role: 'barista', hireDate: '2026-12-01' }, '2026-12-10', R).map((f) => [f.kind, f.dueDate])).toEqual([
-      ['new_hire_2w', '2026-12-15'],
-      ['new_hire_1m', '2026-12-31'],
-    ])
-    // Trainees get the repeating trainee check-in instead
-    expect(newHireFollowUps({ role: 'trainee', hireDate: '2026-12-01' }, '2026-12-10', R)).toEqual([])
-    expect(newHireFollowUps({ role: 'barista', hireDate: '2026-06-01' }, '2026-12-10', R)).toEqual([])
-    expect(newHireFollowUps({ role: 'manager', hireDate: '2026-12-01' }, '2026-12-10', R)).toEqual([])
   })
 
   it('Trainees check in every 2 weeks', () => {

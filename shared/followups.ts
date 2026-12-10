@@ -2,6 +2,7 @@
 import type { Role } from './constants'
 import { addDays, daysBetween, fmtDate } from './dates'
 
+// new_hire_2w / new_hire_1m are no longer created (replaced by trainee_checkin, Dec 10, 2026); kept so older rows still display.
 export type FollowUpKind = 'manual' | 'new_hire_2w' | 'new_hire_1m' | 'trainee_checkin' | 'role_checkin' | 'late'
 
 export const FOLLOW_UP_KIND_LABEL: Record<FollowUpKind, string> = {
@@ -14,8 +15,6 @@ export const FOLLOW_UP_KIND_LABEL: Record<FollowUpKind, string> = {
 }
 
 export interface FollowUpRules {
-  newHire2wDays: number // 14
-  newHire1mDays: number // 30
   traineeCheckinDays: number // 14: Trainees, repeating while they're a Trainee
   roleCheckinDays: number // 60: Animals, Shift Leaders, Assistant Managers, repeating
   roleCheckinRoles: Role[]
@@ -26,8 +25,6 @@ export interface FollowUpRules {
 }
 
 export const DEFAULT_FOLLOW_UP_RULES: FollowUpRules = {
-  newHire2wDays: 14,
-  newHire1mDays: 30,
   traineeCheckinDays: 14,
   roleCheckinDays: 60,
   roleCheckinRoles: ['animal', 'shift_leader', 'assistant_manager'],
@@ -41,17 +38,6 @@ export const DEFAULT_FOLLOW_UP_RULES: FollowUpRules = {
 export function minutesLate(scheduledStartMs: number, clockInMs: number, graceMinutes: number): number {
   const late = Math.floor((clockInMs - scheduledStartMs) / 60_000)
   return late > graceMinutes ? late : 0
-}
-
-/** New team members (any role but Trainee or Manager) get a 2-week and a 1-month follow-up from their hire date. Trainees get the repeating trainee check-in instead. */
-export function newHireFollowUps(person: { role: Role | null; hireDate: string | null }, today: string, r: FollowUpRules): { kind: FollowUpKind; dueDate: string; note: string }[] {
-  if (!person.hireDate || person.role === 'manager' || person.role === 'trainee') return []
-  // Only people still in their first month. People hired long ago aren't "new".
-  if (daysBetween(person.hireDate, today) > r.newHire1mDays) return []
-  return [
-    { kind: 'new_hire_2w', dueDate: addDays(person.hireDate, r.newHire2wDays), note: 'Two-week check-in with a new team member.' },
-    { kind: 'new_hire_1m', dueDate: addDays(person.hireDate, r.newHire1mDays), note: 'One-month check-in with a new team member.' },
-  ]
 }
 
 /**

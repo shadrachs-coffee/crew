@@ -2,7 +2,7 @@
 import { and, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { loadSettings, type DB } from './core'
-import { lateFollowUpNote, lateTrigger, minutesLate, newHireFollowUps, nextRoleCheckin, nextTraineeCheckin, type FollowUpKind } from '../../../shared/followups'
+import { lateFollowUpNote, lateTrigger, minutesLate, nextRoleCheckin, nextTraineeCheckin } from '../../../shared/followups'
 import { addDays, mondayOf, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
 
 /**
@@ -45,7 +45,6 @@ export async function checkLateClockIns(db: DB, storeId: number, from: string, t
 
 /**
  * Creates any automatic follow-ups that are due to exist for the given stores:
- *  - new team members: 2 weeks and 1 month after their hire date
  *  - Trainees: every 2 weeks
  *  - Animals, Shift Leaders, Assistant Managers: every 2 months
  *  - anyone with more than 3 late clock-ins in 30 days
@@ -79,10 +78,8 @@ export async function syncAutoFollowUps(db: DB, storeIds?: number[]) {
   for (const p of people) {
     const today = todayIn(tz.get(p.storeId!) ?? 'America/Chicago')
     const mine = existing.filter((f) => f.userId === p.id)
-    const has = (k: FollowUpKind) => mine.some((f) => f.kind === k)
     const base = { userId: p.id, storeId: p.storeId!, createdBy: null, createdAt: now }
 
-    for (const f of newHireFollowUps(p, today, r)) if (!has(f.kind)) add.push({ ...base, kind: f.kind, note: f.note, dueDate: f.dueDate })
 
     const lastDoneDate = (fs: typeof mine) => {
       const d = fs.find((f) => f.doneAt != null)
