@@ -85,6 +85,13 @@
       "when": 1796941205079,
       "tag": "0011_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796942519880,
+      "tag": "0012_admin_time",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@ import { Button, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, PageHe
 import { localToday } from '../lib/util'
 import { changeSummary } from './Team'
 import { PayPeriodBanner } from './Payroll'
+import { AdminTimePanel } from './AdminTime'
 
 interface StoreOverview {
   id: number
@@ -123,6 +124,7 @@ export function RegionalPage() {
         </div>
         </>
       )}
+      {!!q.data?.length && <AdminTimePanel />}
       <Panel className="mt-5" title="Sales & performance">
         <p className="text-[13px] text-muted">Sales, sales per labor hour, labor cost %, average ticket, service time, and top performers across your stores appear here once Touchpoint data is imported (Phase 4).</p>
       </Panel>

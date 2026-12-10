@@ -64,6 +64,7 @@ export interface Me {
   homeStore: Store | null
   hq: { member: boolean; approver: boolean; canSeeTimesheets: boolean }
   canSeeReportCards: boolean
+  adminTime: boolean
   authMode: 'demo' | 'twilio'
 }
 

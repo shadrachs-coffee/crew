@@ -1,5 +1,6 @@
 import { DEFAULT_FOLLOW_UP_RULES, type FollowUpRules } from './followups'
 import { DEFAULT_SHOP_REPORT, type ShopReportSettings } from './shopReport'
+import { DEFAULT_ADMIN_TIME, type AdminTimeSettings } from './adminTime'
 export const POSITIONS = ['window', 'hot_bar', 'middle', 'line_buster', 'floater'] as const
 export type Position = (typeof POSITIONS)[number]
 export const POSITION_LABEL: Record<Position, string> = {
@@ -93,6 +94,7 @@ export interface Settings {
   }
   followUps: FollowUpRules
   shopReport: ShopReportSettings // docs/shop-report.md thresholds (placeholders from the spec)
+  adminTime: AdminTimeSettings // docs/manager-admin-time.md
   hq: {
     timesheetApproverId: number | null // the accountant who approves Headquarters timesheets (Corey)
   }
@@ -123,6 +125,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeclock: { missedPunchAfterMinutes: 14 * 60 },
   approvals: { regionalChangesNeedAdmin: false },
   permissions: { crewSeeReportCards: false },
+  adminTime: DEFAULT_ADMIN_TIME,
   hq: { timesheetApproverId: null },
   payroll: { anchorPayday: '2026-12-11', periodDays: 14, periodEndsDaysBeforePayday: 5, deadlineDaysBeforePayday: 3, deadlineMinutes: 12 * 60, reminderMinutes: 8 * 60 },
 }

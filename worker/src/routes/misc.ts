@@ -49,6 +49,8 @@ meRoutes.get('/', async (c) => {
     homeStore: atHq ? hq : (stores.find((s) => s.id === user.storeId) ?? null),
     hq: { member: atHq, approver: !!hq && settings.hq.timesheetApproverId === user.id, canSeeTimesheets: !!hq && (user.access === 'admin' || settings.hq.timesheetApproverId === user.id) },
     canSeeReportCards: canSeeReportCards(user, settings),
+    // Store managers log admin time (docs/manager-admin-time.md).
+    adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
     authMode: c.env.AUTH_MODE,
   })
 })

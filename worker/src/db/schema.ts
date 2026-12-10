@@ -530,6 +530,48 @@ export const attendanceLog = sqliteTable(
   (t) => [index('attendance_log_user').on(t.userId, t.date), index('attendance_log_store').on(t.storeId, t.date)],
 )
 
+// ---- Manager admin time (docs/manager-admin-time.md) ----
+
+/** Paid work a store manager does away from the shop, clocked in Crew. In-shop time comes from Touchpoint. */
+export const adminTime = sqliteTable(
+  'admin_time',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    date: text('date').notNull(), // business date (store time zone) the entry started
+    inAt: integer('in_at').notNull(),
+    outAt: integer('out_at'), // null while still clocked in
+    note: text('note').notNull(),
+    live: integer('live', { mode: 'boolean' }).notNull(), // clocked in live (true) or added afterwards
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (t) => [index('admin_time_user_date').on(t.userId, t.date), index('admin_time_store_date').on(t.storeId, t.date)],
+)
+
+/** A regional manager's approval of one manager's admin time for a week (Monday). Removed when the week changes. */
+export const adminTimeWeeks = sqliteTable(
+  'admin_time_weeks',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    weekStart: text('week_start').notNull(),
+    approvedBy: integer('approved_by')
+      .notNull()
+      .references(() => users.id),
+    approvedAt: integer('approved_at').notNull(),
+    minutes: integer('minutes').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.weekStart] })],
+)
+
 // ---- History for the manager report (trainee time, turnover) ----
 
 /** Every job-title change, with the date it took effect. */

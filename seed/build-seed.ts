@@ -23,7 +23,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['schedule_notices', 'role_changes', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -296,6 +296,36 @@ for (const sh of shifts) {
     pun('clock_out', outAt)
     const key = `${sh.userId}:${sh.storeId}:${mondayOf(sh.date)}`
     worked.set(key, (worked.get(key) ?? 0) + Math.round((outAt - inAt - breakMs) / 60_000))
+  }
+}
+
+// ---- Manager admin time (docs/manager-admin-time.md) ----
+// Each store manager does admin work on Tuesdays and Thursdays after their shift. The two oldest weeks are
+// approved by Nathan; last week waits for him (some stores already approved). At the first store, one entry
+// overlaps in-store time and one was added days later.
+{
+  const thisWeek = mondayOf(today)
+  const NOTES = ['Weekly order and invoices', 'Interviews', 'Bank deposit and change order', 'Manager meeting at HQ', 'Schedule and payroll review', 'Trainee check-ins and paperwork']
+  let id = 1
+  for (const s of stores) {
+    const m = storeTeams.get(s.id)![0]
+    for (const [k, w] of [0, 1, 2, 3].map((i) => [i, addDays(thisWeek, -7 * (3 - i))] as const)) {
+      let minutes = 0
+      for (const d of [1, 3].map((n) => addDays(w, n))) {
+        if (d >= today) continue
+        const sh = shifts.find((x) => x.userId === m.id && x.date === d)
+        const overlap = !!sh && s.id === 1 && w === addDays(thisWeek, -7) && d === addDays(w, 1)
+        const start = sh ? (overlap ? sh.end - 60 : sh.end + 30) : 10 * 60
+        const end = Math.min(start + 90 + ((s.id + k) % 3) * 30, 23 * 60)
+        const inAt = zonedToUtc(d, start, TZ)
+        const late = s.id === 1 && w === addDays(thisWeek, -7) && d === addDays(w, 3)
+        const created = late ? zonedToUtc(addDays(d, 3), 9 * 60, TZ) : inAt
+        insert('admin_time', { id: id++, user_id: m.id, store_id: s.id, date: d, in_at: inAt, out_at: zonedToUtc(d, end, TZ), note: NOTES[(s.id + k * 2 + Number(d.slice(-2))) % NOTES.length], live: late ? 0 : 1, created_at: created, updated_at: created })
+        minutes += end - start
+      }
+      const approved = k < 2 || (k === 2 && s.id % 3 === 0)
+      if (approved && minutes) insert('admin_time_weeks', { user_id: m.id, week_start: w, approved_by: regionalId, approved_at: zonedToUtc(addDays(w, 8), 10 * 60, TZ), minutes })
+    }
   }
 }
 

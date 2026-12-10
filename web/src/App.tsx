@@ -18,6 +18,7 @@ import { PayrollReportPage } from './pages/Payroll'
 import { ManagerReportPage } from './pages/ManagerReport'
 import { ShopReportPage } from './pages/ShopReport'
 import { AttendancePage } from './pages/Attendance'
+import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
 import { TouchpointPage } from './pages/Touchpoint'
 import { StoreCalendarPage } from './pages/Calendar'
@@ -103,6 +104,7 @@ function Authed() {
           {(ctx.isOverseer || ctx.me.hq.approver) && <Route path="/payroll-report" component={PayrollReportPage} />}
           {ctx.isOverseer && <Route path="/manager-report" component={ManagerReportPage} />}
           {ctx.isOverseer && <Route path="/shop-report" component={ShopReportPage} />}
+          {ctx.me.adminTime && <Route path="/admin-time" component={AdminTimePage} />}
           <Route path="/my" component={MySchedulePage} />
           <Route path="/my/time-off" component={MyTimeOffPage} />
           <Route path="/my/hours" component={MyHoursPage} />
@@ -196,6 +198,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
       items: [
         { href: '/my', label: 'My schedule', icon: 'calendar', mobile: !isManager },
         { href: '/my/time-off', label: 'My time off', icon: 'plane', mobile: !isManager },
+        ...(me.adminTime ? [{ href: '/admin-time', label: 'Admin time', icon: 'clock' }] : []),
         { href: '/my/availability', label: 'Availability', icon: 'clock' },
         { href: '/my/hours', label: 'My hours', icon: 'clock', mobile: !isManager },
       ],

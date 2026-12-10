@@ -73,13 +73,13 @@ Suggested order. Each one says what it needs first.
 |---|---|---|---|---|
 | 1 | `feature/touchpoint-timecards` **(timecard import built on `dustin-1210`)** | touchpoint-import.md (Timecard Audit Log part) | — | **Store hours come from Touchpoint**, so timesheets and payroll for store staff depend on this import |
 | 2 | `feature/store-calendar` | store-calendar.md | — | Hours, holidays and alerts are used by almost everything else |
-| 3 | `feature/admin-time` | manager-admin-time.md | 1 | Managers' Crew clock-in for admin work; checks for overlap with Touchpoint hours |
+| 3 | `feature/admin-time` **(built on `dustin-1210`; open questions use defaults)** | manager-admin-time.md | 1 | Managers' Crew clock-in for admin work; checks for overlap with Touchpoint hours |
 | 4 | `feature/schedule-deadlines` **(built on `dustin-1210`; full regional numbers wait for the shop report)** | schedule-deadlines.md | — | Small; enforces the company standard from day one |
 | 5 | `feature/promos` **(built on `dustin-1210`; acknowledgement stats and auto-schedule use still to build)** | promos.md | 2 | Reuses the alert system from #2 |
 | 6 | `feature/attendance` **(built on `dustin-1210`)** | attendance.md | 1 | Checks Touchpoint clock-ins against the published schedule |
 | 7 | `feature/touchpoint-sales` | touchpoint-import.md (Gross Revenue, All Options, bulk import, workload) | 1 | Starts Phase 4: sales and drink-mix history |
 | 8 | `feature/report-cards` | CLAUDE.md feature 8 | 7 | Grades by position, heat map, best crew |
-| 9 | `feature/shop-report` **(built on `dustin-1210`; sales trend, late clock-in review times and report card scores show "No data" until their sources exist)** | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
+| 9 | `feature/shop-report` **(built on `dustin-1210`; sales trend and report card scores show "No data" until their sources exist)** | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
 | 10 | `feature/regional-overview` | CLAUDE.md feature 9 | 7 | Sales and labor per store |
 | 11 | `feature/auto-schedule` | auto-schedule.md | 2, 5, 7, 8 + Robby's OK | Needs hours, promos, sales and skill scores to work well |
 
