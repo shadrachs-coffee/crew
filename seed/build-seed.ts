@@ -6,7 +6,7 @@
 // Re-running replaces everything in the database.
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { addDays, daysBetween, fmtMinutesOfDay, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
+import { addDays, daysBetween, fmtDate, fmtMinutesOfDay, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
 import { DEFAULT_SETTINGS, type Position, type Role } from '../shared/constants'
 import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 import { promoAlertText, type PromoInput } from '../shared/promos'
@@ -23,7 +23,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['schedule_notices', 'role_changes', 'store_managers', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['schedule_notices', 'role_changes', 'store_managers', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -353,6 +353,19 @@ for (const s of stores) {
   }
 }
 
+// ---- Raise checks (decided Dec 10, 2026): one person at the first store was told to wait twice; the job creates the rest ----
+{
+  const team = storeTeams.get(1)!
+  // Someone at the same role and wage for well over a year, so the earlier checks fall inside it.
+  // (hired over 2 years ago, so no promotion is recorded, and last raised 14 months ago).
+  const p = team.find((x, i) => i > 0 && x.hire && daysBetween(x.hire, today) > 760) ?? team[1]
+  sql.push(`UPDATE users SET last_raise_date = '${addDays(today, -420)}' WHERE id = ${p.id};`)
+  const day = 86_400_000
+  insert('follow_ups', { user_id: p.id, store_id: 1, kind: 'raise_check', audience: 'manager', note: 'Raises are based on performance: recommend a raise or promotion, or wait and look again later.', due_date: addDays(today, -95), done_at: now - 95 * day, done_by: team[0].id, decision: 'wait', outcome: `Wait until ${fmtDate(addDays(today, -35))}: Needs to learn Hot Bar before a raise.`, created_by: null, created_at: now - 100 * day })
+  insert('follow_ups', { user_id: p.id, store_id: 1, kind: 'raise_check', audience: 'manager', note: 'Waited once. Last time: “Needs to learn Hot Bar before a raise.” Look again: recommend a raise or promotion, or wait.', due_date: addDays(today, -35), done_at: now - 34 * day, done_by: team[0].id, decision: 'wait', outcome: `Wait until ${fmtDate(addDays(today, 5))}: Learning Hot Bar; late three times last month.`, created_by: team[0].id, created_at: now - 95 * day })
+  insert('follow_ups', { user_id: p.id, store_id: 1, kind: 'raise_check', audience: 'manager', note: 'Waited 2 times in a row. Last time: “Learning Hot Bar; late three times last month.” Look again: recommend a raise or promotion, or wait.', due_date: addDays(today, 5), done_at: null, created_by: team[0].id, created_at: now - 34 * day })
+}
+
 // ---- Headquarters: clocked days so far this week, a day added later, notes, and time off ----
 {
   const admins = people.filter((p) => p.storeId === HQ_ID)
@@ -436,6 +449,8 @@ for (const s of stores) {
   if (eve >= today) insert('shifts', { id: 900_001, store_id: 1, user_id: crew1.id, date: eve, starts_at: zonedToUtc(eve, 15 * 60, TZ), ends_at: zonedToUtc(eve, 21 * 60, TZ), segments: JSON.stringify([{ position: 'window', minutes: 360 }]), note: null, created_at: now })
 }
 
+// Same role and wage since: the latest of hire, last raise and last promotion (as migration 0010 backfills).
+sql.push("UPDATE users SET grade_since = NULLIF(MAX(COALESCE(hire_date, ''), COALESCE(last_raise_date, ''), COALESCE((SELECT MAX(date) FROM role_changes WHERE role_changes.user_id = users.id), '')), '');")
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')
 console.log(`seed.sql: ${stores.length} stores, ${people.length} people, ${shifts.length} shifts. Today is ${today}.`)
 console.log('Demo PINs: each store team uses 1001 (manager) through 1012 (newest trainee).')

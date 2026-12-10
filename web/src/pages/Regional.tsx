@@ -6,6 +6,7 @@ import { percentChange } from '../../../shared/rules'
 import { useApp } from '../App'
 import { api, useAction, useApi, type RaiseRequest } from '../lib/api'
 import { Button, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Select, Textarea, toast, type Status } from '../ui/kit'
+import { localToday } from '../lib/util'
 import { changeSummary } from './Team'
 import { PayPeriodBanner } from './Payroll'
 
@@ -21,7 +22,8 @@ interface StoreOverview {
   publishedOnTime: { onTime: number; weeks: number }
   timeOffPending: number
   reviewsDue: number
-  raisesDue: number
+  raisesDue: number // raise checks due for the store manager
+  managerRaiseCheck: { id: number; name: string; dueDate: string } | null // the store manager's own, for you
   raiseRequests: number
   followUpsDue: number
   missedPunches: number
@@ -51,7 +53,7 @@ export function RegionalPage() {
               [s.timeOffPending, 'time-off pending', 'pending'],
               [s.raiseRequests, 'raise requests', 'info'],
               [s.reviewsDue, 'reviews due', 'pending'],
-              [s.raisesDue, 'raises due', 'pending'],
+              [s.raisesDue, 'raise checks due', 'pending'],
               [s.followUpsDue, 'follow-ups due', 'pending'],
             ]
             return (
@@ -93,8 +95,25 @@ export function RegionalPage() {
                         {n} {label}
                       </Pill>
                     ))}
-                  {!s.schedulesOverdue && !s.nextDue?.urgent && items.every(([n]) => n === 0) && <Pill status="success">All caught up</Pill>}
+                  {!s.schedulesOverdue && !s.nextDue?.urgent && !s.managerRaiseCheck && items.every(([n]) => n === 0) && <Pill status="success">All caught up</Pill>}
                 </div>
+                {s.managerRaiseCheck && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-line px-2.5 py-2 text-[13px]">
+                    <span>
+                      <span className="font-medium">Raise check for {s.managerRaiseCheck.name}</span>
+                      <span className="text-muted"> · {s.managerRaiseCheck.dueDate < localToday() ? 'overdue since' : 'due'} {fmtDate(s.managerRaiseCheck.dueDate, true)} · for you</span>
+                    </span>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setStoreId(s.id)
+                        navigate(`/team?followup=${s.managerRaiseCheck!.id}`)
+                      }}
+                    >
+                      Open
+                    </Button>
+                  </div>
+                )}
                 <div className="text-[12px] text-muted">
                   {s.publishedOnTime.weeks ? `Schedules published on time: ${s.publishedOnTime.onTime} of the last ${s.publishedOnTime.weeks} weeks` : 'No schedule deadlines yet'}
                 </div>

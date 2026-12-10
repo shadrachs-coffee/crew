@@ -125,16 +125,17 @@ The original tablet design, kept for reference:
 - Show schedule conflicts on each request.
 
 ### 5. Team, reviews, raises, follow-ups
-- Team list: hire date, role, wage, next review, next raise.
+- Team list: hire date, role, wage, next review, next raise check.
 - Default timing (configurable, not hard-coded):
-  - Trainees: review and raise-eligible at 90 days
-  - Everyone else: review every 180 days, raise-eligible every 365 days
+  - Trainees: review and raise check at 90 days
+  - Everyone else: review every 180 days, raise check after 365 days at the same role and wage
   - Show as "due" 14 days ahead
 - Follow-ups: employee, note, due date, done (with an optional outcome note). Managers add their own any time.
 - **Automatic follow-ups** *(decided by Dustin, Dec 10, 2026)*, created for the store manager with a summary of the employee (role, tenure, hours scheduled vs worked, late clock-ins, timecard problems, preferences, earlier follow-ups):
   - Trainees: every 2 weeks (the first 2 weeks after hire; the next is scheduled when one is done).
   - Animals, Shift Leaders and Assistant Managers: every 2 months (the next is scheduled when one is done).
   - More than 3 late clock-ins (over 5 min after the scheduled start, from Touchpoint timecards) in any 30 days.
+  - **Raise checks** *(decided by Dustin, Dec 10, 2026)*: raises are based on performance, not time in grade. After 90 days (Trainees) or 365 days (everyone else) at the same role and wage (`users.grade_since`: hire, last raise or last promotion), a Raise check follow-up asks the manager to decide. It closes only by **recommending** a raise or promotion (regionals and admins: making the change) or by **Wait**: a required note and a date 30/60/90 days out (up to 180), which creates the next raise check showing that note. A denied recommendation creates a new raise check 60 days out with the regional's note. A store manager's own raise check goes to their Regional Manager (`follow_ups.audience = 'regional'`, hidden from the manager). A Trainee or 2-month check-in within 14 days of a raise check is folded into it. Past-due ones at launch are spread over 4 weeks. Waits are audit-logged; 3+ Waits in a row show on the shop report.
   - Timing lives in `settings.followUps` (`shared/followups.ts`).
 - **Wages are visible to Store Managers (their store), Regional Managers (their stores), Admins, and the accountant (Corey, the HQ timesheet approver) in the payroll report only.**
 
@@ -142,7 +143,7 @@ The original tablet design, kept for reference:
 - Store Managers **cannot** change wages or roles directly. They submit a **recommendation**: new role and/or new wage, plus a required note.
 - It goes to that store's Regional Manager, who can adjust, approve, or deny (denial requires a note).
 - The review screen shows the change, % increase, manager's note, and the employee's report card.
-- Approval updates wage, role, and last-raise date.
+- Approval updates wage, role, last-raise date and `grade_since`, and starts a new raise check period. Recommending closes the open raise check.
 - Managers can't recommend themselves or another Manager. Those go to the Regional Manager.
 - Changes made by a Regional Manager go to an Admin for approval (to confirm, see Open questions).
 

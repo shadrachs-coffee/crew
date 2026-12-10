@@ -12,7 +12,8 @@ const facts = (over: Partial<StoreFacts> = {}): StoreFacts => ({
   availabilityAnswerDays: 1,
   availabilityCount: 3,
   reviewsOverdue: 0,
-  raisesOverdue: 0,
+  raiseChecksOverdue: 0,
+  repeatedWaits: 0,
   followUpsOverdue: 0,
   weeksOverdue: 0,
   onTimePct: 100,
@@ -161,8 +162,8 @@ describe('needs attention and summary', () => {
 
   it('writes a plain-text summary', () => {
     const text = summaryText([good, bad], 'Nathan Maddox · Dec 10, 2026')
-    expect(text).toContain('Caraway Road (Ethan Moore): 18/18 on track')
-    expect(text).toContain('Conway: 16/18 on track, 1 behind, 1 to watch')
+    expect(text).toContain('Caraway Road (Ethan Moore): 19/19 on track')
+    expect(text).toContain('Conway: 17/19 on track, 1 behind, 1 to watch')
     expect(text).toContain('Behind:\n- Conway: schedules overdue — 1')
   })
 })

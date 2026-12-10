@@ -7,6 +7,7 @@ import { buildSessions, growthSchedule, shiftMinutes, weeklyMinutes } from '../.
 import { outsideAvailability, type Availability } from '../../../shared/availability'
 import { dayHours, defaultRegular, outsideStoreHours, type RegularDay, type StoreException } from '../../../shared/calendar'
 import { deadlineStatus, publishDeadline, publishedOnTime } from '../../../shared/deadlines'
+import { gradeSinceOf, waitStreak } from '../../../shared/followups'
 import { avg, storeChecks, type StoreFacts, type WeekRow } from '../../../shared/shopReport'
 
 type Store = typeof schema.stores.$inferSelect
@@ -33,12 +34,13 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
   const lastWeekFrom = zonedToUtc(lastWeek, 0, tz)
   const lastWeekTo = zonedToUtc(thisWeek, 0, tz)
 
-  const [users, timeOff, alerts, availReqs, followUps, raiseRows, weeks, shifts, availRows, hours, exceptions, tpFlags, tpImports, punches, lates, firstWeeks, punchCounts, promoRows] = await Promise.all([
+  const [users, timeOff, alerts, availReqs, followUps, raiseChecks, raiseRows, weeks, shifts, availRows, hours, exceptions, tpFlags, tpImports, punches, lates, firstWeeks, punchCounts, promoRows] = await Promise.all([
     db.select().from(schema.users).where(inArray(schema.users.storeId, ids)),
     db.select().from(schema.timeOff).where(and(inArray(schema.timeOff.storeId, ids), or(gte(schema.timeOff.createdAt, since), eq(schema.timeOff.status, 'pending')))),
     db.select().from(schema.storeAlerts).where(and(inArray(schema.storeAlerts.storeId, ids), gte(schema.storeAlerts.createdAt, since))),
     db.select().from(schema.availabilityRequests).where(and(inArray(schema.availabilityRequests.storeId, ids), or(gte(schema.availabilityRequests.createdAt, since), eq(schema.availabilityRequests.status, 'pending')))),
     db.select().from(schema.followUps).where(and(inArray(schema.followUps.storeId, ids), isNull(schema.followUps.doneAt))),
+    db.select().from(schema.followUps).where(and(inArray(schema.followUps.storeId, ids), eq(schema.followUps.kind, 'raise_check'))),
     db.select().from(schema.raiseRequests).where(and(inArray(schema.raiseRequests.storeId, ids), or(inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin']), gte(schema.raiseRequests.createdAt, now - 2 * 365 * DAY)))),
     db.select().from(schema.weeks).where(and(inArray(schema.weeks.storeId, ids), gte(schema.weeks.weekStart, historyFrom))),
     db.select().from(schema.shifts).where(and(inArray(schema.shifts.storeId, ids), gte(schema.shifts.date, historyFrom), lte(schema.shifts.date, addDays(nextWeek, 5)))),
@@ -80,14 +82,14 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
     const availDays = availReqs.filter((r) => r.storeId === store.id && r.status !== 'withdrawn' && r.createdAt >= since).map((r) => daysAgo(r.createdAt, r.decidedAt ?? now))
     const growth = staff.map((p) => ({ p, g: growthSchedule(p, settings, today) }))
     const reviewsOverdue = growth.filter((x) => x.g.reviewDue === 'overdue').length
-    // Eligible isn't owed: a raise counts only when the grace period has passed with no recommendation
-    // (pending, approved or denied) made since the person became eligible.
-    const raisesOverdue = growth.filter(({ p, g }) => {
-      if (!g.nextRaise || addDays(g.nextRaise, t.raiseGraceDays) >= today) return false
-      const eligibleAt = zonedToUtc(g.nextRaise, 0, store.timezone)
-      return !raiseRows.some((r) => r.userId === p.id && r.createdAt >= eligibleAt)
+    // Raise checks for the store manager (their own goes to the regional and isn't counted here).
+    const myChecks = raiseChecks.filter((f) => f.storeId === store.id && f.audience === 'manager')
+    const raiseChecksOverdue = myChecks.filter((f) => f.doneAt == null && f.dueDate < today).length
+    const repeatedWaits = staff.filter((p) => {
+      const since = gradeSinceOf([p.gradeSince, p.hireDate, p.lastRaiseDate])
+      return waitStreak(myChecks.filter((f) => f.userId === p.id), since ? zonedToUtc(since, 0, store.timezone) : 0) >= t.raiseWaitsInARow
     }).length
-    const followUpsOverdue = followUps.filter((f) => f.storeId === store.id && f.dueDate < today).length
+    const followUpsOverdue = followUps.filter((f) => f.storeId === store.id && f.kind !== 'raise_check' && f.audience === 'manager' && f.dueDate < today).length
 
     // Scheduling
     const myWeeks = weeks.filter((w) => w.storeId === store.id)
@@ -176,7 +178,8 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
       availabilityAnswerDays: avg(availDays),
       availabilityCount: availDays.length,
       reviewsOverdue,
-      raisesOverdue,
+      raiseChecksOverdue,
+      repeatedWaits,
       followUpsOverdue,
       weeksOverdue: status.overdue.length,
       onTimePct,

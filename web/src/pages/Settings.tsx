@@ -332,9 +332,9 @@ function Rules({ editable }: { editable: boolean }) {
       <Panel title="Reviews & raises">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <NumField tbd label="Trainee review after" unit="days" value={s.reviews.traineeReviewDays} onChange={(v) => set('reviews', { traineeReviewDays: v ?? 0 })} disabled={ro} />
-          <NumField tbd label="Trainee raise-eligible after" unit="days" value={s.reviews.traineeRaiseDays} onChange={(v) => set('reviews', { traineeRaiseDays: v ?? 0 })} disabled={ro} />
+          <NumField tbd label="Trainee raise check after" unit="days" value={s.reviews.traineeRaiseDays} onChange={(v) => set('reviews', { traineeRaiseDays: v ?? 0 })} disabled={ro} />
           <NumField tbd label="Review every" unit="days" value={s.reviews.reviewDays} onChange={(v) => set('reviews', { reviewDays: v ?? 0 })} disabled={ro} />
-          <NumField tbd label="Raise-eligible every" unit="days" value={s.reviews.raiseDays} onChange={(v) => set('reviews', { raiseDays: v ?? 0 })} disabled={ro} />
+          <NumField tbd label="Raise check after (same role and wage)" unit="days" value={s.reviews.raiseDays} onChange={(v) => set('reviews', { raiseDays: v ?? 0 })} disabled={ro} />
           <NumField label="Show as due" unit="days ahead" value={s.reviews.dueSoonDays} onChange={(v) => set('reviews', { dueSoonDays: v ?? 0 })} disabled={ro} />
         </div>
       </Panel>

@@ -1,9 +1,9 @@
 // Automatic follow-ups (decided Dec 10, 2026). Pure rules; the API job applies them.
 import type { Role } from './constants'
-import { addDays, daysBetween, fmtDate } from './dates'
+import { addDays, daysBetween, fmtDate, fmtDateLong } from './dates'
 
 // new_hire_2w / new_hire_1m are no longer created (replaced by trainee_checkin, Dec 10, 2026); kept so older rows still display.
-export type FollowUpKind = 'manual' | 'new_hire_2w' | 'new_hire_1m' | 'trainee_checkin' | 'role_checkin' | 'late'
+export type FollowUpKind = 'manual' | 'new_hire_2w' | 'new_hire_1m' | 'trainee_checkin' | 'role_checkin' | 'late' | 'raise_check'
 
 export const FOLLOW_UP_KIND_LABEL: Record<FollowUpKind, string> = {
   manual: 'Follow-up',
@@ -12,7 +12,10 @@ export const FOLLOW_UP_KIND_LABEL: Record<FollowUpKind, string> = {
   trainee_checkin: 'Trainee · 2 weeks',
   role_checkin: '2-month check-in',
   late: 'Late clock-ins',
+  raise_check: 'Raise check',
 }
+
+export type RaiseDecision = 'wait' | 'recommended' | 'raised'
 
 export interface FollowUpRules {
   traineeCheckinDays: number // 14: Trainees, repeating while they're a Trainee
@@ -22,6 +25,15 @@ export interface FollowUpRules {
   lateWindowDays: number // 30
   lateDueDays: number // the late follow-up is due this many days after it's created
   lateGraceMinutes: number // 5: clocking in more than this after the scheduled start is late
+  // Raise checks (decided Dec 10, 2026): raises are based on performance, not time. After settings.reviews
+  // traineeRaiseDays / raiseDays at the same role and wage, the manager decides: recommend, or wait.
+  raiseCheckAheadDays: number // created this many days before it's due
+  raiseWaitChoices: number[] // the Wait options offered, in days
+  raiseMaxWaitDays: number // the latest a Wait can push the next raise check
+  raiseAfterDenialDays: number // a denied recommendation creates a new raise check this many days out
+  raiseMergeDays: number // a Trainee or 2-month check-in due within this many days of a raise check is covered by it
+  raiseWaitsFlag: number // this many Waits in a row shows on the shop report
+  raiseRolloutWeeks: number // raise checks already long past due when this starts are spread over this many weeks
 }
 
 export const DEFAULT_FOLLOW_UP_RULES: FollowUpRules = {
@@ -32,6 +44,66 @@ export const DEFAULT_FOLLOW_UP_RULES: FollowUpRules = {
   lateWindowDays: 30,
   lateDueDays: 3,
   lateGraceMinutes: 5,
+  raiseCheckAheadDays: 14,
+  raiseWaitChoices: [30, 60, 90],
+  raiseMaxWaitDays: 180,
+  raiseAfterDenialDays: 60,
+  raiseMergeDays: 14,
+  raiseWaitsFlag: 3,
+  raiseRolloutWeeks: 4,
+}
+
+/** When someone started at their current role and wage: the latest of hire, last raise and last promotion. */
+export function gradeSinceOf(dates: (string | null | undefined)[]): string | null {
+  return dates.filter((d): d is string => !!d).sort().pop() ?? null
+}
+
+/**
+ * Due date for a person's first raise check of a period: gradeSince + periodDays. When that's long past
+ * (more than 2 weeks, e.g. when raise checks first start), it's spread over the next few weeks by person,
+ * so a manager doesn't get them all on one day. Null when there's no start date.
+ */
+export function raiseCheckDue(gradeSince: string | null, periodDays: number, today: string, userId: number, r: FollowUpRules): string | null {
+  if (!gradeSince) return null
+  const due = addDays(gradeSince, periodDays)
+  if (due >= today) return due
+  if (daysBetween(due, today) <= 14) return today
+  return addDays(today, 7 * (1 + (userId % Math.max(1, r.raiseRolloutWeeks))))
+}
+
+/** How many raise checks in a row ended in Wait (newest first), counting only those since gradeSince. */
+export function waitStreak(checks: { decision: RaiseDecision | null; doneAt: number | null; createdAt: number }[], sinceMs: number): number {
+  let n = 0
+  for (const c of [...checks].filter((c) => c.doneAt != null && c.createdAt >= sinceMs).sort((a, b) => b.doneAt! - a.doneAt!)) {
+    if (c.decision !== 'wait') break
+    n++
+  }
+  return n
+}
+
+const months = (from: string, to: string) => {
+  const d = daysBetween(from, to)
+  return d < 60 ? `${d} days` : `${Math.round(d / 30.44)} months`
+}
+
+export function raiseCheckNote(gradeSince: string | null, today: string): string {
+  return `${gradeSince ? `Same role and wage since ${fmtDateLong(gradeSince)} (${months(gradeSince, today)}). ` : ''}Raises are based on performance: recommend a raise or promotion, or wait and look again later.`
+}
+
+export function raiseWaitNote(waits: number, note: string): string {
+  return `Waited ${waits === 1 ? 'once' : `${waits} times in a row`}. Last time: “${note}” Look again: recommend a raise or promotion, or wait.`
+}
+
+export function raiseDeniedNote(by: string, note: string): string {
+  return `${by} denied the last recommendation: “${note}” Look again: recommend a raise or promotion, or wait.`
+}
+
+/** Validates a Wait: a note, and a date after today and no later than raiseMaxWaitDays out. */
+export function validateWait(nextDate: string, note: string, today: string, r: FollowUpRules): string | null {
+  if (!note.trim()) return 'Add a note: what needs to happen before a raise?'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate) || nextDate <= today) return 'Pick a date after today.'
+  if (daysBetween(today, nextDate) > r.raiseMaxWaitDays) return `Pick a date within ${r.raiseMaxWaitDays} days.`
+  return null
 }
 
 /** Minutes late, or 0 when on time (within the grace period). */

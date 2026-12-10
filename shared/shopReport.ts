@@ -23,8 +23,9 @@ export interface ShopReportSettings {
   availabilityAnswerDays: Band
   minItems: number // response times are rated only when at least this many items reached the manager
   reviewsOverdue: Band
-  raiseGraceDays: number // a raise counts as overdue this many days after eligibility with no recommendation
-  raisesOverdue: Band
+  raiseChecksOverdue: Band // raise checks past due with no decision (recommend or wait)
+  raiseWaitsInARow: number // a person whose raise check ended in Wait this many times in a row is flagged
+  repeatedWaits: Band // people at or past raiseWaitsInARow
   followUpsOverdue: Band
   onTimeWeeks: number // weeks looked back for "published on time"
   onTimePct: Band // [on track at least, watch at least]: higher is better
@@ -53,8 +54,9 @@ export const DEFAULT_SHOP_REPORT: ShopReportSettings = {
   availabilityAnswerDays: [2, 4],
   minItems: 3,
   reviewsOverdue: [0, 1],
-  raiseGraceDays: 30,
-  raisesOverdue: [0, 1],
+  raiseChecksOverdue: [0, 1],
+  raiseWaitsInARow: 3,
+  repeatedWaits: [0, 2],
   followUpsOverdue: [0, 2],
   onTimeWeeks: 6,
   onTimePct: [100, 80],
@@ -125,7 +127,8 @@ export interface StoreFacts {
   availabilityAnswerDays: number | null
   availabilityCount: number
   reviewsOverdue: number
-  raisesOverdue: number
+  raiseChecksOverdue: number
+  repeatedWaits: number // people whose raise check ended in Wait raiseWaitsInARow+ times in a row
   followUpsOverdue: number
   // Scheduling
   weeksOverdue: number
@@ -208,7 +211,8 @@ export function storeChecks(f: StoreFacts, t: ShopReportSettings): Check[] {
     { key: 'alertAck', section: 'tasks', label: 'Regional updates acknowledged in (avg)', value: days(f.alertAckDays), rating: rateMax(enough(f.alertAckDays, f.alertCount), t.alertAckDays), attention: `regional updates take ${days(f.alertAckDays)} to acknowledge`, link: '/dashboard', note: few(f.alertCount, 'update') },
     { key: 'availabilityAnswer', section: 'tasks', label: 'Availability changes answered in (avg)', value: days(f.availabilityAnswerDays), rating: rateMax(enough(f.availabilityAnswerDays, f.availabilityCount), t.availabilityAnswerDays), attention: `availability changes take ${days(f.availabilityAnswerDays)} to answer`, link: '/dashboard', note: few(f.availabilityCount, 'change') },
     { key: 'reviewsOverdue', section: 'tasks', label: 'Reviews overdue', value: String(f.reviewsOverdue), rating: rateMax(f.reviewsOverdue, t.reviewsOverdue), attention: `reviews overdue — ${f.reviewsOverdue}`, link: '/team' },
-    { key: 'raisesOverdue', section: 'tasks', label: `Raises not decided ${t.raiseGraceDays}+ days after eligible`, value: String(f.raisesOverdue), rating: rateMax(f.raisesOverdue, t.raisesOverdue), attention: `raises not decided ${t.raiseGraceDays}+ days after eligible — ${f.raisesOverdue}`, link: '/team' },
+    { key: 'raiseChecksOverdue', section: 'tasks', label: 'Raise checks overdue (no decision yet)', value: String(f.raiseChecksOverdue), rating: rateMax(f.raiseChecksOverdue, t.raiseChecksOverdue), attention: `raise checks overdue — ${f.raiseChecksOverdue}`, link: '/team' },
+    { key: 'repeatedWaits', section: 'tasks', label: `People told to wait ${t.raiseWaitsInARow}+ times in a row`, value: String(f.repeatedWaits), rating: rateMax(f.repeatedWaits, t.repeatedWaits), attention: `people told to wait on a raise ${t.raiseWaitsInARow}+ times in a row — ${f.repeatedWaits}`, link: '/team' },
     { key: 'followUpsOverdue', section: 'tasks', label: 'Follow-ups overdue', value: String(f.followUpsOverdue), rating: rateMax(f.followUpsOverdue, t.followUpsOverdue), attention: `follow-ups overdue — ${f.followUpsOverdue}`, link: '/team' },
     // Scheduling
     { key: 'weeksOverdue', section: 'scheduling', label: 'Weeks past deadline, not published', value: String(f.weeksOverdue), rating: rateMax(f.weeksOverdue, [0, 0]), attention: `schedules overdue — ${f.weeksOverdue}`, link: '/schedule' },

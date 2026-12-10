@@ -48,7 +48,7 @@ export function TeamPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Team"
-        subtitle={scope === 'admins' ? 'Admins and regional managers' : `${store.name} · ${people.filter((p) => p.active).length} people · ${reviewsDue} reviews due · ${raisesDue} raises due`}
+        subtitle={scope === 'admins' ? 'Admins and regional managers' : `${store.name} · ${people.filter((p) => p.active).length} people · ${reviewsDue} reviews due · ${raisesDue} raise checks due`}
         actions={
           <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
             Add team member
@@ -109,7 +109,7 @@ export function TeamPage() {
               >
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   <DuePill label="Review" state={p.reviewDue} date={p.nextReview} />
-                  <DuePill label="Raise" state={p.raiseDue} date={p.nextRaise} />
+                  <DuePill label="Raise check" state={p.raiseDue} date={p.nextRaise} />
                   {p.storeId != null && !p.hasPin && <Pill status="neutral">No PIN</Pill>}
                   {scope === 'store' && p.active && avail.data && !avail.data.availability[p.id] && p.access !== 'manager' && <Pill status="pending">Availability not set</Pill>}
                   {avail.data?.pendingUserIds.includes(p.id) && <Pill status="info">Availability change waiting</Pill>}
@@ -254,7 +254,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
           <Pill status="neutral">{ACCESS_LABEL[p.access]}</Pill>
           {p.role && <Pill status="neutral">{ROLE_LABEL[p.role]}</Pill>}
           <DuePill label="Review" state={p.reviewDue} date={p.nextReview} />
-          <DuePill label="Raise" state={p.raiseDue} date={p.nextRaise} />
+          <DuePill label="Raise check" state={p.raiseDue} date={p.nextRaise} />
         </div>
 
         <section className="grid gap-3 sm:grid-cols-2">

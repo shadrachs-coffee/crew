@@ -41,8 +41,9 @@ Response times need at least 3 items in 90 days to be rated.
 | Regional updates acknowledged in (avg days) | ≤ 2 | ≤ 4 | > 4 |
 | Availability changes answered in (avg days) | ≤ 2 | ≤ 4 | > 4 |
 | Reviews overdue | 0 | 1 | 2+ |
-| Raises not decided 30+ days after eligible (no recommendation, approved, denied or waiting, since eligible) | 0 | 1 | 2+ |
-| Follow-ups overdue | 0 | ≤ 2 | 3+ |
+| Raise checks overdue (no decision: recommend or wait) | 0 | 1 | 2+ |
+| People told to wait on a raise 3+ times in a row | 0 | ≤ 2 | 3+ |
+| Follow-ups overdue (other than raise checks) | 0 | ≤ 2 | 3+ |
 
 ## 4. Scheduling
 
@@ -99,7 +100,7 @@ Headcount, average tenure (months), trainees, average report card score, people 
 
 Build notes:
 - Response times average the last 90 days (`responseLookbackDays`) and count items still waiting up to now, so leaving things unanswered doesn't look fast. Time-off requests a manager entered for someone aren't counted.
-- Reviews and raises overdue leave out the store manager (their own review is the regional's job). Being eligible doesn't mean a raise is owed: a raise counts only 30 days (`raiseGraceDays`) after eligibility with no recommendation made since (waiting, approved or denied).
+- Reviews and raises overdue leave out the store manager (their own review is the regional's job). Raises are based on performance, not time (CLAUDE.md feature 5): what's rated is whether raise checks get a decision, and whether someone is told to wait again and again. A store manager's own raise check belongs to the regional and isn't counted.
 - Scheduling checks for "this week and next" count from today on. "Days missing Window, Hot Bar or Middle" counts open days only.
 - On time counts only weeks that exist in Crew; older weeks show "Before Crew" in the week table.
 - Timecard checks are "No data" when the store has no Touchpoint timecards in the last 30 days.

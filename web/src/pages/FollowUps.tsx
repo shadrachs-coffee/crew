@@ -1,9 +1,12 @@
-// Team → Follow-ups: automatic follow-ups (new hires, 2-month check-ins, late clock-ins) plus the
+// Team → Follow-ups: automatic follow-ups (check-ins, late clock-ins, raise checks) plus the
 // manager's own, each with a summary of the employee for the conversation.
+// Raise checks (decided Dec 10, 2026): raises are based on performance, not time. A raise check closes only by
+// recommending a raise or promotion (regionals and admins: changing it) or by choosing Wait, which sets the next one.
 import { useState } from 'react'
-import { POSITION_LABEL, ROLE_LABEL, type Position, type Role } from '../../../shared/constants'
-import { fmtDate } from '../../../shared/dates'
-import { FOLLOW_UP_KIND_LABEL, type FollowUpKind } from '../../../shared/followups'
+import { POSITION_LABEL, ROLE_LABEL, ROLES, type Position, type Role } from '../../../shared/constants'
+import { addDays, fmtDate, fmtDateLong, fmtMoney } from '../../../shared/dates'
+import { FOLLOW_UP_KIND_LABEL, type FollowUpKind, type RaiseDecision } from '../../../shared/followups'
+import { percentChange } from '../../../shared/rules'
 import { api, useAction, useApi, type FollowUp, type Person } from '../lib/api'
 import { localToday } from '../lib/util'
 import { Button, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, Pill, Row, Select, Textarea, toast, type Status } from '../ui/kit'
@@ -15,7 +18,12 @@ const KIND_STATUS: Record<FollowUpKind, Status> = {
   trainee_checkin: 'info',
   role_checkin: 'success',
   late: 'pending',
+  raise_check: 'warning',
 }
+
+const DECISION_LABEL: Record<RaiseDecision, string> = { wait: 'Wait', recommended: 'Recommended', raised: 'Raised' }
+const dollarsToCents = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100))
+const centsToDollars = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2))
 
 export function KindPill({ kind }: { kind: FollowUpKind }) {
   return <Pill status={KIND_STATUS[kind]}>{FOLLOW_UP_KIND_LABEL[kind]}</Pill>
@@ -103,6 +111,7 @@ export function FollowUpsTab({ storeId, people, openId }: { storeId: number; peo
             <li>Trainees: every 2 weeks.</li>
             <li>Animals, Shift Leaders and Assistant Managers: every 2 months.</li>
             <li>More than 3 late clock-ins (over 5 min) in 30 days, from Touchpoint timecards.</li>
+            <li>Raise checks: after 90 days (Trainees) or a year at the same role and wage, decide whether to recommend a raise or wait. Raises are based on performance, not time.</li>
           </ul>
         </div>
       </div>
@@ -124,7 +133,18 @@ interface Summary {
   hours: { scheduledMinutes: number; workedMinutes: number; shiftsScheduled: number; shiftsWorked: number; missingClockOuts: number; upcomingShifts: number }
   timecardFlags: { date: string; kind: 'missed_out' | 'retro' | 'edit'; text: string }[]
   preferences: { favorites: string[]; avoid: string[]; time: 'am' | 'pm' | 'any' } | null
-  history: { id: number; kind: FollowUpKind; label: string; note: string; dueDate: string; doneAt: number | null; outcome: string | null; doneBy: string | null }[]
+  raise: {
+    gradeSince: string | null
+    daysInGrade: number | null
+    wageCents: number | null
+    waitsInARow: number
+    waitChoices: number[]
+    maxWaitDays: number
+    canRecommend: boolean
+    canEditPay: boolean
+    lastRequest: { status: string; createdAt: number; toRole: Role | null; toWageCents: number | null; decisionNote: string | null } | null
+  } | null
+  history: { id: number; kind: FollowUpKind; decision: RaiseDecision | null; label: string; note: string; dueDate: string; doneAt: number | null; outcome: string | null; doneBy: string | null }[]
 }
 
 const shifts = (n: number) => `${n} shift${n === 1 ? '' : 's'}`
@@ -148,7 +168,7 @@ export function FollowUpModal({ id, onClose }: { id: number; onClose: () => void
           <Button variant="ghost" onClick={onClose}>
             Close
           </Button>
-          {!isDone && (
+          {!isDone && s?.followUp.kind !== 'raise_check' && (
             <Button variant="primary" icon="check" loading={done.isPending} disabled={!s} onClick={() => done.mutate(undefined, { onSuccess: () => (toast('Follow-up done.'), onClose()) })}>
               Mark done
             </Button>
@@ -168,10 +188,12 @@ export function FollowUpModal({ id, onClose }: { id: number; onClose: () => void
             <p>{s.followUp.note}</p>
           </div>
 
+          {s.raise && <RaiseFacts s={s} />}
+
           <section className="grid gap-3 sm:grid-cols-3">
             <Fact label="Role" value={s.person.role ? ROLE_LABEL[s.person.role] : '—'} />
             <Fact label="With us" value={s.person.hireDate ? `${tenure(s.person.daysEmployed ?? 0)} (hired ${fmtDate(s.person.hireDate)})` : '—'} />
-            <Fact label="Next review / raise" value={`${s.person.nextReview ? fmtDate(s.person.nextReview) : '—'} / ${s.person.nextRaise ? fmtDate(s.person.nextRaise) : '—'}`} />
+            <Fact label="Next review / raise check" value={`${s.person.nextReview ? fmtDate(s.person.nextReview) : '—'} / ${s.person.nextRaise ? fmtDate(s.person.nextRaise) : '—'}`} />
           </section>
 
           <section>
@@ -230,6 +252,7 @@ export function FollowUpModal({ id, onClose }: { id: number; onClose: () => void
                   <li key={h.id} className="rounded-lg border border-line p-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <KindPill kind={h.kind} />
+                      {h.decision && <Pill status="neutral">{DECISION_LABEL[h.decision]}</Pill>}
                       <span className="text-ink-muted">{h.doneAt ? `Done ${fmtDate(new Date(h.doneAt).toISOString().slice(0, 10))}${h.doneBy ? ` by ${h.doneBy}` : ''}` : `Open · due ${fmtDate(h.dueDate)}`}</span>
                     </div>
                     {h.outcome ? <p className="mt-1">{h.outcome}</p> : <p className="mt-1 text-ink-muted">{h.note}</p>}
@@ -241,6 +264,8 @@ export function FollowUpModal({ id, onClose }: { id: number; onClose: () => void
 
           {isDone ? (
             <p className="text-ink-muted">Done{s.followUp.outcome ? `: ${s.followUp.outcome}` : '.'}</p>
+          ) : s.raise ? (
+            <RaiseDecide s={s} onDone={onClose} />
           ) : (
             <Field label="How did it go? (optional)" hint="Kept with this follow-up and shown next time.">
               <Textarea rows={3} value={outcome} onChange={(e) => setOutcome(e.target.value)} placeholder="e.g. Talked about opening on time; agreed to set two alarms." />
@@ -259,5 +284,119 @@ function Fact({ label, value }: { label: string; value: string }) {
       <div className="text-xs text-ink-muted">{label}</div>
       <div className="mt-0.5 font-medium">{value}</div>
     </div>
+  )
+}
+
+function RaiseFacts({ s }: { s: Summary }) {
+  const r = s.raise!
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Fact label="Same role and wage since" value={r.gradeSince ? `${fmtDateLong(r.gradeSince)}${r.daysInGrade != null ? ` (${tenure(r.daysInGrade)})` : ''}` : '—'} />
+        <Fact label="Current wage" value={r.wageCents != null ? `${fmtMoney(r.wageCents)}/hr` : '—'} />
+        <Fact label="Waits in a row" value={String(r.waitsInARow)} />
+      </div>
+      {r.lastRequest && (
+        <p className="text-ink-muted">
+          Last recommendation {fmtDate(new Date(r.lastRequest.createdAt).toISOString().slice(0, 10))}: {r.lastRequest.status.replace('_', ' ')}
+          {r.lastRequest.decisionNote ? ` · “${r.lastRequest.decisionNote}”` : ''}
+        </p>
+      )}
+      <p className="text-ink-muted">Raises are based on performance, not time. Use the hours, attendance and earlier follow-ups below to decide.</p>
+    </section>
+  )
+}
+
+/** Close a raise check: recommend (managers) or change (regionals and admins) a raise or promotion, or wait. */
+function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
+  const r = s.raise!
+  const [mode, setMode] = useState<'raise' | 'wait' | null>(null)
+  const [role, setRole] = useState<Role | ''>(s.person.role ?? '')
+  const [wage, setWage] = useState(centsToDollars(r.wageCents))
+  const [note, setNote] = useState('')
+  const today = localToday()
+  const [nextDate, setNextDate] = useState(addDays(today, r.waitChoices[1] ?? 60))
+  const raise = useAction(() =>
+    r.canEditPay
+      ? api(`/team/${s.person.id}`, { method: 'PATCH', body: { role: role || null, wageCents: dollarsToCents(wage), reason: note } })
+      : api('/raises', { body: { userId: s.person.id, toRole: role || null, toWageCents: dollarsToCents(wage), note } }),
+  )
+  const wait = useAction(() => api(`/follow-ups/${s.followUp.id}/wait`, { body: { nextDate, note } }))
+  const pct = percentChange(r.wageCents, dollarsToCents(wage))
+  const roles = r.canEditPay ? ROLES : ROLES.filter((x) => x !== 'manager')
+  const unchanged = role === (s.person.role ?? '') && dollarsToCents(wage) === r.wageCents
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-line p-3">
+      <Eyebrow>Decide</Eyebrow>
+      {!r.canRecommend && !r.canEditPay ? (
+        <p className="text-ink-muted">You can choose Wait. A raise or promotion for this person goes through the regional manager.</p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {(r.canRecommend || r.canEditPay) && (
+          <Button variant={mode === 'raise' ? 'primary' : 'secondary'} icon="send" onClick={() => setMode('raise')}>
+            {r.canEditPay ? 'Raise or promote' : 'Recommend a raise or promotion'}
+          </Button>
+        )}
+        <Button variant={mode === 'wait' ? 'primary' : 'secondary'} onClick={() => setMode('wait')}>
+          Wait
+        </Button>
+      </div>
+      {mode === 'raise' && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="New role">
+              <Select value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
+                {roles.map((x) => (
+                  <option key={x} value={x}>
+                    {ROLE_LABEL[x]}
+                    {x === s.person.role ? ' (current)' : ''}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="New hourly wage ($)" hint={pct != null && pct !== 0 ? `${pct > 0 ? '+' : ''}${pct}% from ${fmtMoney(r.wageCents)}` : `Current ${fmtMoney(r.wageCents)}`}>
+              <Input type="number" min={0} step={0.05} value={wage} onChange={(e) => setWage(e.target.value)} />
+            </Field>
+          </div>
+          <Field label={r.canEditPay ? 'Reason (saved to the audit log)' : 'Why? (required)'}>
+            <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+          <ErrorNote error={raise.error} />
+          <div>
+            <Button
+              variant="primary"
+              disabled={!note.trim() || unchanged}
+              loading={raise.isPending}
+              onClick={() => raise.mutate(undefined, { onSuccess: () => (toast(r.canEditPay ? 'Saved. The raise check is closed.' : 'Sent to your regional manager. The raise check is closed.'), onDone()) })}
+            >
+              {r.canEditPay ? 'Save change' : 'Send recommendation'}
+            </Button>
+          </div>
+        </>
+      )}
+      {mode === 'wait' && (
+        <>
+          <Field label="Look again on">
+            <div className="flex flex-wrap items-center gap-2">
+              {r.waitChoices.map((d) => (
+                <Button key={d} size="sm" variant={nextDate === addDays(today, d) ? 'primary' : 'secondary'} onClick={() => setNextDate(addDays(today, d))}>
+                  {d} days
+                </Button>
+              ))}
+              <Input className="w-40" type="date" min={addDays(today, 1)} max={addDays(today, r.maxWaitDays)} value={nextDate} onChange={(e) => setNextDate(e.target.value)} />
+            </div>
+          </Field>
+          <Field label="Why wait? (required)" hint="Shown on the next raise check, so you can see whether it happened.">
+            <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Needs to get faster on Hot Bar and open on time for a month." />
+          </Field>
+          <ErrorNote error={wait.error} />
+          <div>
+            <Button variant="primary" disabled={!note.trim()} loading={wait.isPending} onClick={() => wait.mutate(undefined, { onSuccess: () => (toast(`Next raise check set for ${fmtDate(nextDate)}.`), onDone()) })}>
+              Wait until {fmtDate(nextDate)}
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
   )
 }

@@ -342,11 +342,12 @@ export interface GrowthDates {
   hireDate: string | null
   lastReviewDate: string | null
   lastRaiseDate: string | null
+  gradeSince?: string | null // same role and wage since (hire, last raise or promotion)
 }
 
 export type DueState = 'overdue' | 'due' | null
 
-function dueState(next: string | null, today: string, soonDays: number): DueState {
+export function dueState(next: string | null, today: string, soonDays: number): DueState {
   if (!next) return null
   if (next <= today) return 'overdue'
   if (daysBetween(today, next) <= soonDays) return 'due'
@@ -357,7 +358,9 @@ export function growthSchedule(p: GrowthDates, settings: Settings, today: string
   const r = settings.reviews
   const trainee = p.role === 'trainee'
   const reviewBase = p.lastReviewDate ?? p.hireDate
-  const raiseBase = p.lastRaiseDate ?? p.hireDate
+  // Raises are based on performance, not time: this is when the next raise check (a follow-up) comes due,
+  // counted from when they started at their current role and wage.
+  const raiseBase = [p.gradeSince, p.lastRaiseDate, p.hireDate].filter((d): d is string => !!d).sort().pop() ?? null
   const nextReview = reviewBase ? addDays(reviewBase, trainee ? r.traineeReviewDays : r.reviewDays) : null
   const nextRaise = raiseBase ? addDays(raiseBase, trainee ? r.traineeRaiseDays : r.raiseDays) : null
   return {

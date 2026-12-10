@@ -146,7 +146,12 @@ dashboardRoutes.get('/', async (c) => {
   const [timeOff, people, followUps, raises, missed] = await Promise.all([
     db.select().from(schema.timeOff).where(and(eq(schema.timeOff.storeId, storeId), eq(schema.timeOff.status, 'pending'))).orderBy(asc(schema.timeOff.startDate)),
     db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true))),
-    db.select().from(schema.followUps).where(and(eq(schema.followUps.storeId, storeId), isNull(schema.followUps.doneAt))).orderBy(asc(schema.followUps.dueDate)),
+    // A store manager's own raise check is for their regional manager.
+    db
+      .select()
+      .from(schema.followUps)
+      .where(and(eq(schema.followUps.storeId, storeId), isNull(schema.followUps.doneAt), ...(user.access === 'manager' ? [eq(schema.followUps.audience, 'manager')] : [])))
+      .orderBy(asc(schema.followUps.dueDate)),
     db.select().from(schema.raiseRequests).where(eq(schema.raiseRequests.storeId, storeId)).orderBy(desc(schema.raiseRequests.createdAt)).limit(10),
     missedPunches(db, store),
   ])
@@ -169,7 +174,7 @@ dashboardRoutes.get('/', async (c) => {
     today,
     timeOff: timeOff.map((t) => ({ ...t, name: names.get(t.userId) ?? '?' })),
     reviewsDue: growth.filter((g) => g.reviewDue),
-    raisesDue: growth.filter((g) => g.raiseDue),
+    // Raises are decided through raise checks, which show with the follow-ups.
     // Only follow-ups due within the next week; the full list is under Team → Follow-ups.
     followUps: followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
     followUpsOpen: followUps.length,
@@ -229,9 +234,15 @@ dashboardRoutes.get('/regional', async (c) => {
       publishedOnTime: { onTime, weeks: counted.length },
       timeOffPending: timeOff.filter((t) => t.storeId === s.id).length,
       reviewsDue: growth.filter((g) => g.reviewDue).length,
-      raisesDue: growth.filter((g) => g.raiseDue).length,
+      // Raise checks waiting on the store manager, and the store manager's own (waiting on the regional).
+      raisesDue: followUps.filter((f) => f.storeId === s.id && f.kind === 'raise_check' && f.audience === 'manager' && f.dueDate <= addDays(today, settings.reviews.dueSoonDays)).length,
+      managerRaiseCheck: (() => {
+        const f = followUps.find((x) => x.storeId === s.id && x.kind === 'raise_check' && x.audience === 'regional' && x.dueDate <= addDays(today, settings.reviews.dueSoonDays))
+        const p = f && team.find((x) => x.id === f.userId)
+        return f ? { id: f.id, name: p ? displayName(p) : '?', dueDate: f.dueDate } : null
+      })(),
       raiseRequests: raises.filter((r) => r.storeId === s.id).length,
-      followUpsDue: followUps.filter((f) => f.storeId === s.id && f.dueDate <= addDays(today, settings.reviews.dueSoonDays)).length,
+      followUpsDue: followUps.filter((f) => f.storeId === s.id && f.audience === 'manager' && f.dueDate <= addDays(today, settings.reviews.dueSoonDays)).length,
       missedPunches: (await missedPunches(db, s)).length,
     })
   }

@@ -17,7 +17,6 @@ interface Dash {
   today: string
   timeOff: TimeOffRequest[]
   reviewsDue: { id: number; name: string; role: string | null; nextReview: string; reviewDue: 'due' | 'overdue' }[]
-  raisesDue: { id: number; name: string; role: string | null; nextRaise: string; raiseDue: 'due' | 'overdue' }[]
   followUps: FollowUp[]
   raiseRequests: RaiseRequest[]
   missed: MissedPunch[]
@@ -57,7 +56,7 @@ export function DashboardPage() {
         <Stat label="Time off requests" value={d.timeOff.length} attention={d.timeOff.length > 0} onClick={() => navigate('/time-off')} />
         <Stat label="Missed punches" value={d.missed.length} attention={d.missed.length > 0} onClick={() => navigate('/timesheets')} />
         <Stat label="Reviews due" value={d.reviewsDue.length} sub="Within 14 days" />
-        <Stat label="Raises due" value={d.raisesDue.length} sub="Eligible within 14 days" />
+        <Stat label="Raise checks due" value={d.followUps.filter((f) => f.kind === 'raise_check').length} sub="Within 7 days" />
         <Stat label="Follow-ups due" value={followDue.length} />
       </div>
 
@@ -127,9 +126,9 @@ export function DashboardPage() {
                 ))}
               </div>
             )}
-            {(d.reviewsDue.length > 0 || d.raisesDue.length > 0) && (
+            {d.reviewsDue.length > 0 && (
               <div className="flex flex-col gap-2">
-                <Eyebrow>Reviews & raises</Eyebrow>
+                <Eyebrow>Reviews</Eyebrow>
                 {d.reviewsDue.map((r) => (
                   <Row
                     key={`rv${r.id}`}
@@ -137,9 +136,6 @@ export function DashboardPage() {
                     meta={`Review ${r.reviewDue === 'overdue' ? 'overdue since' : 'due'} ${fmtDate(r.nextReview)} · ${r.role ? ROLE_LABEL[r.role as keyof typeof ROLE_LABEL] : ''}`}
                     actions={<Button size="sm" loading={review.isPending && review.variables === r.id} onClick={() => review.mutate(r.id, { onSuccess: () => toast(`Review marked done for ${r.name}.`) })}>Mark done</Button>}
                   />
-                ))}
-                {d.raisesDue.map((r) => (
-                  <Row key={`rs${r.id}`} title={r.name} meta={`Raise-eligible ${fmtDate(r.nextRaise)}`} actions={<Button size="sm" onClick={() => navigate(`/team?person=${r.id}`)}>Recommend</Button>} />
                 ))}
               </div>
             )}
@@ -173,7 +169,7 @@ export function DashboardPage() {
                 ))}
               </div>
             )}
-            {d.missed.length + d.timeOff.length + d.reviewsDue.length + d.raisesDue.length + d.followUps.length === 0 && <Empty title="All caught up" />}
+            {d.missed.length + d.timeOff.length + d.reviewsDue.length + d.followUps.length === 0 && <Empty title="All caught up" />}
           </div>
         </Panel>
       </div>

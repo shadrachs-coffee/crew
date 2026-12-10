@@ -35,6 +35,8 @@ export const users = sqliteTable(
     hireDate: text('hire_date'),
     lastReviewDate: text('last_review_date'),
     lastRaiseDate: text('last_raise_date'),
+    // The day they started at their current role and wage (hire, last raise or last promotion): raise checks count from it.
+    gradeSince: text('grade_since'),
     pinHash: text('pin_hash'),
     // Name as Touchpoint writes it ("First Last"), when it differs from the Crew name. Used to match timecards.
     touchpointName: text('touchpoint_name'),
@@ -193,8 +195,14 @@ export const followUps = sqliteTable('follow_ups', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('user_id').notNull().references(() => users.id),
   storeId: integer('store_id').notNull().references(() => stores.id),
-  // manual, or created automatically: new_hire_2w, new_hire_1m, trainee_checkin, role_checkin, late (shared/followups.ts)
-  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'trainee_checkin', 'role_checkin', 'late'] }).notNull().default('manual'),
+  // manual, or created automatically: new_hire_2w, new_hire_1m, trainee_checkin, role_checkin, late, raise_check (shared/followups.ts)
+  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'trainee_checkin', 'role_checkin', 'late', 'raise_check'] }).notNull().default('manual'),
+  // Who acts on it: the store manager, or the regional manager (raise checks for a store manager).
+  audience: text('audience', { enum: ['manager', 'regional'] }).notNull().default('manager'),
+  // Raise checks: how it was closed. wait = look again later (a new raise check is created); recommended = a raise
+  // request was sent; raised = a regional or admin changed the wage or role directly.
+  decision: text('decision', { enum: ['wait', 'recommended', 'raised'] }),
+  raiseRequestId: integer('raise_request_id').references(() => raiseRequests.id),
   note: text('note').notNull(),
   dueDate: text('due_date').notNull(),
   triggerDate: text('trigger_date'), // late: the date of the late clock-in that triggered it
