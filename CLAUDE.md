@@ -177,7 +177,8 @@ The original tablet design, kept for reference:
 - Export approved hours per pay period. The payroll provider and format are TBD. Build the export so the format can be added later without reworking timesheets.
 
 ### 12. Promo days *(proposed by Dustin, confirm scope with Robby)*
-- Regional Managers enter promo days for their stores. Managers are alerted, the schedule grid highlights the day, and crew members see the promo on My schedule.
+- Regional Managers enter promo days for their stores (Admins: any stores). Managers are alerted, the schedule grid highlights the day, and crew members see the promo on My schedule.
+- *Decided by Dustin, Dec 10, 2026:* promos can be edited; optional rush window and extra-staff fields; no texts to crew; past and removed promos are kept.
 - Full spec: **`docs/promos.md`**. Read it before building anything that touches promos, store hours/holidays alerts, or the employee schedule view.
 
 ---

@@ -23,6 +23,7 @@ import { shiftOut } from './schedule'
 import { buildTimesheet, missedPunches } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
+import { promosFor } from '../lib/promos'
 import { syncAutoFollowUps } from '../lib/followups'
 import { parseCsv } from '../../../shared/csv'
 
@@ -88,10 +89,13 @@ meRoutes.get('/schedule', async (c) => {
       : []
   // Home store hours each day, so crew see closures and special hours.
   const dayHours = home && home.kind === 'store' ? await calendarDays(db, home.id, days) : {}
+  // Promo days at the home store, shown to everyone whether or not they work that day (docs/promos.md §3).
+  const promos = home && home.kind === 'store' ? await promosFor(db, home.id, days[0], days[5]) : []
   return c.json({
     week: ws,
     days,
     dayHours,
+    promos,
     published: homePublished,
     everyone,
     shifts: visible.map((s) => {

@@ -12,7 +12,12 @@ import { availabilityWarnings, dayFor, dayText, DAY_NAMES, POSITION_PREF_LABEL, 
 import { weekdayIndex } from '../../../shared/dates'
 import { dayHoursShort, dayHoursText, storeHoursWarning } from '../../../shared/calendar'
 import { Link } from 'wouter'
+import { promosOn } from '../../../shared/promos'
+import { PromoHeaderBadge } from './Promos'
 
+
+/** Promo-day columns are tinted with the brand red (docs/promos.md §2). */
+const PROMO_TINT = { background: 'var(--accent-wash)' }
 export function SchedulePage() {
   const { store } = useApp()
   const forecast = useForecast(store?.id)
@@ -123,7 +128,7 @@ export function SchedulePage() {
             <tr className="border-b border-line">
               <th className="sticky left-0 z-10 w-48 bg-surface px-3 py-2.5 text-[11px] font-medium uppercase tracking-wide text-faint">Team member</th>
               {d.days.map((day) => (
-                <th key={day} className={cx('px-2 py-2.5 align-bottom', day === d.today && 'bg-sunken/60')}>
+                <th key={day} className={cx('px-2 py-2.5 align-bottom', day === d.today && 'bg-sunken/60')} style={promosOn(day, d.promos).length ? PROMO_TINT : undefined}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{dowLabel(day)}</div>
                   <div className={cx('text-[14.5px] font-medium tabular-nums', day === d.today && 'text-accent')}>{fmtDate(day)}</div>
                   {d.dayHours[day] && (
@@ -135,6 +140,7 @@ export function SchedulePage() {
                       {d.dayHours[day].kind === 'special' && <span className="block truncate text-[11px] text-muted">{d.dayHours[day].name}</span>}
                     </div>
                   )}
+                  <PromoHeaderBadge promos={promosOn(day, d.promos)} />
                   {forecast.get(day) && <WeatherCompact day={forecast.get(day)!} className="mt-0.5" />}
                 </th>
               ))}
@@ -161,7 +167,7 @@ export function SchedulePage() {
                     const unavailable = !!avail && !dayFor(avail, day)?.on
                     const closed = d.dayHours[day]?.closed
                     return (
-                      <td key={day} className={cx('min-w-[118px] px-1.5 py-1.5 align-top', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40')}>
+                      <td key={day} className={cx('min-w-[118px] px-1.5 py-1.5 align-top', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40')} style={!closed && promosOn(day, d.promos).length ? PROMO_TINT : undefined}>
                         <div className="flex flex-col gap-1">
                           {off && <Pill status={off.status === 'approved' ? 'inert' : 'pending'}>{off.status === 'approved' ? 'Time off' : 'Requested off'}</Pill>}
                           {!off && !closed && unavailable && <span className="text-[11.5px] font-medium text-accent">Unavailable</span>}

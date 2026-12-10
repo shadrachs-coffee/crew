@@ -7,6 +7,7 @@ import { addDays, fmtWeek, isValidDate, mondayOf, todayIn, utcToZoned, weekDays,
 import { lastSchedulableDate, validateShift, type Segment } from '../../../shared/rules'
 import { storeAvailability } from './availability'
 import { calendarDays, unreadAlertCount } from './calendar'
+import { promosFor } from '../lib/promos'
 
 type Store = typeof schema.stores.$inferSelect
 type ShiftRow = typeof schema.shifts.$inferSelect
@@ -81,7 +82,7 @@ scheduleRoutes.get('/', async (c) => {
   const store = await storeById(db, storeId)
   const week = weekParam(c.req.query('week'))
   const days = weekDays(week)
-  const [wk, shifts, people, timeOff, settings, dayHours, unreadAlerts] = await Promise.all([
+  const [wk, shifts, people, timeOff, settings, dayHours, unreadAlerts, promos] = await Promise.all([
     db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, week)) }),
     db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, days[0]), lte(schema.shifts.date, days[5]))).orderBy(asc(schema.shifts.startsAt)),
     db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true))),
@@ -92,10 +93,12 @@ scheduleRoutes.get('/', async (c) => {
     loadSettings(db),
     calendarDays(db, storeId, days),
     unreadAlertCount(db, storeId),
+    promosFor(db, storeId, days[0], days[5]),
   ])
   const today = todayIn(store.timezone)
   return c.json({
     dayHours,
+    promos,
     hoursLimits: { minutesBeforeOpen: settings.scheduling.minutesBeforeOpen, minutesAfterClose: settings.scheduling.minutesAfterClose },
     unreadAlerts,
     store,

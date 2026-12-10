@@ -16,6 +16,8 @@ import {
   type StoreException,
 } from '../../../shared/calendar'
 import { addDays, fmtDate, fmtMinutesOfDay, fmtWeek, mondayOf } from '../../../shared/dates'
+import { type Promo } from '../../../shared/promos'
+import { ManagePromos, PromoList, PromoPill } from './Promos'
 import { useApp } from '../App'
 import { api, useAction, useApi } from '../lib/api'
 import { fromTimeInput, toTimeInput } from '../lib/util'
@@ -40,6 +42,7 @@ interface StoreCalendar {
   regular: RegularDay[]
   exceptions: StoreException[]
   upcoming: DayHours[]
+  promos: Promo[]
   alerts: Alert[]
   affected: { week: string; count: number }[]
 }
@@ -72,7 +75,7 @@ export function StoreCalendarPage() {
     <div className="animate-fade-in">
       <PageHeader
         title={d.canEdit ? 'Hours & events' : 'Store calendar'}
-        subtitle={d.canEdit ? `${store.name} · regular hours, holidays and special hours` : `${store.name} · set by your regional manager`}
+        subtitle={d.canEdit ? `${store.name} · regular hours, holidays, special hours and promo days` : `${store.name} · set by your regional manager`}
         actions={d.canEdit ? <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>Add holiday or special hours</Button> : undefined}
       />
       <div className="flex flex-col gap-5">
@@ -95,6 +98,7 @@ export function StoreCalendarPage() {
             )}
           </Panel>
         )}
+        {d.canEdit ? <ManagePromos defaultStoreId={store.id} /> : <PromoList promos={d.promos} />}
         <p className="text-[12px] text-muted">
           Shifts can start up to {d.limits.minutesBeforeOpen ?? '—'} min before opening and end up to {d.limits.minutesAfterClose ?? '—'} min after closing for prep and cleanup. Further than that is a warning. Shifts can't be added on closed days.
         </p>
@@ -354,7 +358,13 @@ export function StoreCalendarPanel({ storeId }: { storeId: number }) {
   if (!q.data) return null
   const d = q.data
   const unread = d.alerts.filter((a) => !a.acknowledgedAt)
-  if (!unread.length && !d.upcoming.length && !d.affected.length) return null
+  const soon = addDays(d.today, 30)
+  // Closures, special hours and promos in the next 30 days, in date order.
+  const coming = [
+    ...d.upcoming.map((day) => ({ key: `d${day.date}`, date: day.date, when: fmtDate(day.date, true), pill: <Pill status={day.closed ? 'accent' : 'info'}>{day.closed ? 'CLOSED' : 'SPECIAL HOURS'}</Pill>, text: dayHoursText(day) })),
+    ...d.promos.filter((p) => p.startDate <= soon).map((p) => ({ key: `p${p.id}`, date: p.startDate < d.today ? d.today : p.startDate, when: fmtDate(p.startDate < d.today ? d.today : p.startDate, true), pill: <PromoPill />, text: p.startDate === p.endDate ? p.name : `${p.name} · through ${fmtDate(p.endDate, true)}` })),
+  ].sort((a, b) => a.date.localeCompare(b.date))
+  if (!unread.length && !coming.length && !d.affected.length) return null
   return (
     <Panel
       title={
@@ -379,7 +389,7 @@ export function StoreCalendarPanel({ storeId }: { storeId: number }) {
                 key={a.id}
                 title={
                   <span className="flex items-center gap-2">
-                    <Pill status={a.kind === 'closed' || a.kind === 'removed' ? 'accent' : a.kind === 'special' ? 'info' : 'neutral'}>{ALERT_KIND_LABEL[a.kind]}</Pill>
+                    <Pill status={a.kind === 'closed' || a.kind === 'removed' || a.kind === 'promo' ? 'accent' : a.kind === 'special' ? 'info' : 'neutral'}>{ALERT_KIND_LABEL[a.kind]}</Pill>
                     <span className="text-[12px] font-normal text-muted">
                       {a.from ?? 'Regional manager'} · {fmtStamp(a.createdAt)}
                     </span>
@@ -403,15 +413,15 @@ export function StoreCalendarPanel({ storeId }: { storeId: number }) {
             ))}
           </div>
         )}
-        {d.upcoming.length > 0 && (
+        {coming.length > 0 && (
           <div>
             <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-faint">Coming up in the next 30 days</div>
             <div className="flex flex-col">
-              {d.upcoming.map((day) => (
-                <div key={day.date} className="flex items-center gap-3 border-b border-line py-1.5 text-[13px] last:border-0">
-                  <span className="w-24 shrink-0 tabular-nums text-muted">{fmtDate(day.date, true)}</span>
-                  <Pill status={day.closed ? 'accent' : 'info'}>{day.closed ? 'CLOSED' : 'SPECIAL HOURS'}</Pill>
-                  <span className="truncate">{dayHoursText(day)}</span>
+              {coming.map((x) => (
+                <div key={x.key} className="flex items-center gap-3 border-b border-line py-1.5 text-[13px] last:border-0">
+                  <span className="w-24 shrink-0 tabular-nums text-muted">{x.when}</span>
+                  {x.pill}
+                  <span className="truncate">{x.text}</span>
                 </div>
               ))}
             </div>

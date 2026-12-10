@@ -374,6 +374,41 @@ export const storeAlerts = sqliteTable(
   (t) => [index('store_alerts_store').on(t.storeId, t.acknowledgedAt)],
 )
 
+/** Promo days (docs/promos.md). Removed promos keep deletedAt; past promos are kept for later sales comparisons. */
+export const promos = sqliteTable(
+  'promos',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    details: text('details').notNull(),
+    startDate: text('start_date').notNull(),
+    endDate: text('end_date').notNull(),
+    rushStartMin: integer('rush_start_min'),
+    rushEndMin: integer('rush_end_min'),
+    extraStaff: integer('extra_staff'),
+    createdBy: integer('created_by').references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedBy: integer('updated_by').references(() => users.id),
+    updatedAt: integer('updated_at'),
+    deletedBy: integer('deleted_by').references(() => users.id),
+    deletedAt: integer('deleted_at'),
+  },
+  (t) => [index('promos_dates').on(t.endDate, t.startDate)],
+)
+
+export const promoStores = sqliteTable(
+  'promo_stores',
+  {
+    promoId: integer('promo_id')
+      .notNull()
+      .references(() => promos.id),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+  },
+  (t) => [primaryKey({ columns: [t.promoId, t.storeId] }), index('promo_stores_store').on(t.storeId)],
+)
+
 // ---- Touchpoint timecard import and late clock-ins ----
 
 export const touchpointImports = sqliteTable('touchpoint_imports', {

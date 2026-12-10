@@ -21,6 +21,7 @@ import {
   type StoreException,
 } from '../../../shared/calendar'
 import { shiftOut } from './schedule'
+import { promosFor } from '../lib/promos'
 
 // ---------------------------------------------------------------------------
 // Loading a store's calendar (also used by the schedule and My schedule)
@@ -89,7 +90,7 @@ async function storeManagerIds(db: DB, storeIds: number[]) {
   return rows
 }
 
-async function sendAlerts(c: Ctx, db: DB, user: CurrentUser, storeIds: number[], kind: AlertKind, text: string, relatedDate: string | null, textManagers: boolean) {
+export async function sendAlerts(c: Ctx, db: DB, user: CurrentUser, storeIds: number[], kind: AlertKind, text: string, relatedDate: string | null, textManagers: boolean) {
   if (!storeIds.length) return
   const now = Date.now()
   await db.insert(schema.storeAlerts).values(storeIds.map((storeId) => ({ storeId, kind, text, relatedDate, createdBy: user.id, createdAt: now })))
@@ -100,9 +101,9 @@ async function sendAlerts(c: Ctx, db: DB, user: CurrentUser, storeIds: number[],
   }
 }
 
-function requireOverseeAll(user: CurrentUser, storeIds: number[]) {
+export function requireOverseeAll(user: CurrentUser, storeIds: number[], what = 'hours') {
   if (!storeIds.length) fail(422, 'Pick at least one store.')
-  for (const id of storeIds) if (!canOverseeStore(user, id)) fail(403, "You can only change hours for stores you oversee.")
+  for (const id of storeIds) if (!canOverseeStore(user, id)) fail(403, `You can only change ${what} for stores you oversee.`)
 }
 
 // ---------------------------------------------------------------------------
@@ -121,12 +122,13 @@ calendarRoutes.get('/', async (c) => {
   if (store.kind !== 'store') fail(404, 'Headquarters has no store calendar.')
   const today = todayIn(store.timezone)
   const horizon = addDays(today, 365)
-  const [regular, exceptions, alerts, affected, limits] = await Promise.all([
+  const [regular, exceptions, alerts, affected, limits, promos] = await Promise.all([
     regularHours(db, storeId),
     storeExceptionsFor(db, storeId, today, horizon),
     db.select().from(schema.storeAlerts).where(and(eq(schema.storeAlerts.storeId, storeId), gte(schema.storeAlerts.createdAt, Date.now() - 30 * 86_400_000))).orderBy(desc(schema.storeAlerts.createdAt)),
     affectedShifts(db, storeId, today),
     hoursLimits(db),
+    promosFor(db, storeId, today, horizon),
   ])
   const names = new Map((await usersByIds(db, [...new Set(alerts.flatMap((a) => [a.createdBy ?? 0, a.acknowledgedBy ?? 0]).filter(Boolean))])).map((u) => [u.id, displayName(u)]))
   const next30 = Array.from({ length: 31 }, (_, i) => addDays(today, i))
@@ -140,6 +142,7 @@ calendarRoutes.get('/', async (c) => {
     regular,
     exceptions: exceptions.sort((a, b) => a.startDate.localeCompare(b.startDate)),
     upcoming: next30,
+    promos,
     alerts: alerts.map((a) => ({
       id: a.id,
       kind: a.kind,

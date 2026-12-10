@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { addDays, daysBetween, fmtMinutesOfDay, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
 import { DEFAULT_SETTINGS, type Position, type Role } from '../shared/constants'
 import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
+import { promoAlertText, type PromoInput } from '../shared/promos'
 
 const TZ = 'America/Chicago'
 const pepper = process.env.PIN_PEPPER ?? readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/PIN_PEPPER=(.*)/)?.[1]?.trim()
@@ -22,7 +23,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['role_changes', 'store_managers', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['role_changes', 'store_managers', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -384,6 +385,24 @@ for (const s of stores) {
       const acked = h.id !== 3 && st.id % 2 === 1
       const manager = storeTeams.get(st.id)![0]
       insert('store_alerts', { id: alertId++, store_id: st.id, kind: h.type, text, related_date: h.start, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
+    }
+  }
+  // Promo days (docs/promos.md): one this week at every store, one next week with a rush window at the first five stores.
+  const notSunday = (d: string) => (weekdayIndex(d) === 6 ? addDays(d, 1) : d)
+  const p1 = notSunday(addDays(today, 1))
+  const p2 = addDays(mondayOf(today), 10) // next Thursday
+  const promos: (PromoInput & { id: number; storeIds: number[]; daysAgo: number })[] = [
+    { id: 1, name: 'Peppermint menu launch', details: 'New seasonal menu launches with a social media push. Expect a steady morning rush and lots of first-time orders.', startDate: p1, endDate: p1, rushStartMin: null, rushEndMin: null, extraStaff: null, storeIds: stores.map((st) => st.id), daysAgo: 4 },
+    { id: 2, name: 'Double rewards', details: 'Rewards members earn double points both days. The app push goes out at 6:45 AM, so plan for a big breakfast line.', startDate: p2, endDate: addDays(p2, 1), rushStartMin: 7 * 60, rushEndMin: 10 * 60, extraStaff: 2, storeIds: stores.slice(0, 5).map((st) => st.id), daysAgo: 1 },
+  ]
+  for (const p of promos) {
+    const at = now - p.daysAgo * 86_400_000
+    insert('promos', { id: p.id, name: p.name, details: p.details, start_date: p.startDate, end_date: p.endDate, rush_start_min: p.rushStartMin, rush_end_min: p.rushEndMin, extra_staff: p.extraStaff, created_by: nathan.id, created_at: at, updated_by: null, updated_at: null, deleted_by: null, deleted_at: null })
+    for (const storeId of p.storeIds) {
+      insert('promo_stores', { promo_id: p.id, store_id: storeId })
+      const acked = p.id === 1 && storeId % 2 === 1
+      const manager = storeTeams.get(storeId)![0]
+      insert('store_alerts', { id: alertId++, store_id: storeId, kind: 'promo', text: promoAlertText(p), related_date: p.startDate, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
     }
   }
   // A shift already built on Christmas Eve that runs past the special hours, so the "fix before publishing" flag has something to show.

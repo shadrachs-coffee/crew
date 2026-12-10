@@ -2,6 +2,7 @@ import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOption
 import type { Access, Position, PunchType, Role, Settings } from '../../../shared/constants'
 import type { Availability, Preferences } from '../../../shared/availability'
 import type { DayHours, HoursLimits } from '../../../shared/calendar'
+import type { Promo } from '../../../shared/promos'
 
 export class ApiError extends Error {
   constructor(
@@ -103,6 +104,7 @@ export interface SchedulePayload {
   preferences: Record<number, Preferences>
   pendingUserIds: number[]
   dayHours: Record<string, DayHours>
+  promos: Promo[]
   hoursLimits: HoursLimits
   unreadAlerts: number
 }

@@ -13,6 +13,7 @@ import { hqRoutes } from './routes/hq'
 import { payPeriodJob, payPeriodRoutes } from './routes/payperiods'
 import { availabilityRoutes } from './routes/availability'
 import { calendarRoutes } from './routes/calendar'
+import { promoRoutes } from './routes/promos'
 import { touchpointRoutes } from './routes/touchpoint'
 import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
@@ -59,6 +60,7 @@ app.route('/hq', hqRoutes)
 app.route('/pay-periods', payPeriodRoutes)
 app.route('/availability', availabilityRoutes)
 app.route('/calendar', calendarRoutes)
+app.route('/promos', promoRoutes)
 app.route('/touchpoint', touchpointRoutes)
 app.route('/reports', reportRoutes)
 

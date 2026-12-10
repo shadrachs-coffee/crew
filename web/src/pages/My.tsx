@@ -11,6 +11,8 @@ import { useForecast, WeatherLine } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
 import { Link } from 'wouter'
 import type { DayHours } from '../../../shared/calendar'
+import { promosOn, type Promo } from '../../../shared/promos'
+import { PromoNote } from './Promos'
 
 type MyShift = Shift & { storeName: string; with: string[] }
 
@@ -22,6 +24,7 @@ interface MySchedule {
   everyone: (Shift & { name: string; role: Role | null; mine: boolean })[]
   timeOff: TimeOffRequest[]
   dayHours: Record<string, DayHours>
+  promos: Promo[]
 }
 
 function segmentText(s: Shift) {
@@ -103,6 +106,7 @@ export function MySchedulePage() {
                         <span className="font-medium">{d.dayHours[day].name}:</span> store open {fmtMinutesOfDay(d.dayHours[day].open!)}–{fmtMinutesOfDay(d.dayHours[day].close!)}
                       </div>
                     ) : null}
+                  {!d.dayHours[day]?.closed && promosOn(day, d.promos).map((p) => <PromoNote key={p.id} p={p} />)}
                   {shifts.length > 0 && (
                     <div className="mt-2 flex flex-col">
                       {shifts.map((s) => (
@@ -128,9 +132,19 @@ export function MySchedulePage() {
           </div>
         )
       ) : d.shifts.length === 0 && !d.published ? (
-        <Empty title="Your schedule for this week isn't posted yet." icon="calendar">
-          You'll get a text when your manager publishes it.
-        </Empty>
+        <>
+          <Empty title="Your schedule for this week isn't posted yet." icon="calendar">
+            You'll get a text when your manager publishes it.
+          </Empty>
+          {d.promos.length > 0 && (
+            <div className="mt-3 flex flex-col gap-1 rounded-xl border bg-surface p-3.5">
+              <div className="text-[12px] font-medium uppercase tracking-wide text-faint">Promos this week</div>
+              {d.promos.map((p) => (
+                <PromoNote key={p.id} p={p} />
+              ))}
+            </div>
+          )}
+        </>
       ) : (
         <div className="flex flex-col gap-2">
           {d.days.map((day) => {
@@ -163,6 +177,7 @@ export function MySchedulePage() {
                     <span className="font-medium">{d.dayHours[day].name}:</span> store open {fmtMinutesOfDay(d.dayHours[day].open!)}–{fmtMinutesOfDay(d.dayHours[day].close!)}
                   </div>
                 ) : null}
+                {!d.dayHours[day]?.closed && promosOn(day, d.promos).map((p) => <PromoNote key={p.id} p={p} />)}
                 {shifts.map((s) => (
                   <div key={s.id} className="mt-2.5 flex flex-col gap-1.5">
                     <div className="flex items-baseline justify-between gap-2">
