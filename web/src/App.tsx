@@ -16,6 +16,7 @@ import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
 import { ManagerReportPage } from './pages/ManagerReport'
+import { ShopReportPage } from './pages/ShopReport'
 import { MyAvailabilityPage } from './pages/Availability'
 import { TouchpointPage } from './pages/Touchpoint'
 import { StoreCalendarPage } from './pages/Calendar'
@@ -100,6 +101,7 @@ function Authed() {
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
           {(ctx.isOverseer || ctx.me.hq.approver) && <Route path="/payroll-report" component={PayrollReportPage} />}
           {ctx.isOverseer && <Route path="/manager-report" component={ManagerReportPage} />}
+          {ctx.isOverseer && <Route path="/shop-report" component={ShopReportPage} />}
           <Route path="/my" component={MySchedulePage} />
           <Route path="/my/time-off" component={MyTimeOffPage} />
           <Route path="/my/hours" component={MyHoursPage} />
@@ -156,6 +158,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/regional', label: 'Overview', icon: 'chart', mobile: true },
         { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
         { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
+        { href: '/shop-report', label: 'Shop report', icon: 'check' },
         { href: '/manager-report', label: 'Manager report', icon: 'users' },
       ],
     })

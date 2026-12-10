@@ -24,8 +24,7 @@ import { buildTimesheet, missedPunches } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
 import { promosFor } from '../lib/promos'
-import { storeDeadlines } from './schedule'
-import { publishDeadline, publishedOnTime } from '../../../shared/deadlines'
+import { deadlineStatus, publishDeadline, publishedOnTime } from '../../../shared/deadlines'
 import { syncAutoFollowUps } from '../lib/followups'
 import { parseCsv } from '../../../shared/csv'
 
@@ -194,11 +193,13 @@ dashboardRoutes.get('/regional', async (c) => {
   const ids = await myManagedStoreIds(db, user)
   const stores = (await allStores(db)).filter((s) => ids.includes(s.id))
   const settings = await loadSettings(db)
-  const [timeOff, people, raises, followUps] = await Promise.all([
+  const [timeOff, people, raises, followUps, allWeeks] = await Promise.all([
     db.select().from(schema.timeOff).where(and(inArray(schema.timeOff.storeId, ids), eq(schema.timeOff.status, 'pending'))),
     db.select().from(schema.users).where(and(inArray(schema.users.storeId, ids), eq(schema.users.active, true))),
     db.select().from(schema.raiseRequests).where(and(inArray(schema.raiseRequests.storeId, ids), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin']))),
     db.select().from(schema.followUps).where(and(inArray(schema.followUps.storeId, ids), isNull(schema.followUps.doneAt))),
+    // One query for every store's weeks (deadlines and on-time rate), not one per store.
+    db.select().from(schema.weeks).where(and(inArray(schema.weeks.storeId, ids), gte(schema.weeks.weekStart, addDays(mondayOf(todayIn('America/Chicago')), -56)))),
   ])
   const out = []
   for (const s of stores) {
@@ -207,10 +208,11 @@ dashboardRoutes.get('/regional', async (c) => {
     const team = people.filter((p) => p.storeId === s.id)
     const growth = team.map((p) => growthSchedule(p, settings, today))
     const weekShifts = await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, s.id), gte(schema.shifts.date, ws), lte(schema.shifts.date, addDays(ws, 5))))
-    const deadlines = await storeDeadlines(db, s)
+    const myWeeks = allWeeks.filter((w) => w.storeId === s.id)
+    const deadlines = deadlineStatus(myWeeks.filter((w) => w.weekStart >= ws).map((w) => ({ week: w.weekStart, firstPublishedAt: w.firstPublishedAt })), Date.now(), today, settings.scheduling, s.timezone, settings.scheduling.weeksAhead)
     // On-time publishing over the last 8 weeks whose deadline has passed (the full numbers belong to the shop report).
     const recent = Array.from({ length: 8 }, (_, i) => addDays(ws, 7 - i * 7)).filter((w) => publishDeadline(w, settings.scheduling, s.timezone).at < Date.now())
-    const recentWeeks = await db.select().from(schema.weeks).where(and(eq(schema.weeks.storeId, s.id), inArray(schema.weeks.weekStart, recent)))
+    const recentWeeks = myWeeks.filter((w) => recent.includes(w.weekStart))
     // Weeks with no row at all predate the store's use of Crew, so they aren't counted.
     const counted = recent.filter((w) => recentWeeks.some((x) => x.weekStart === w))
     const onTime = counted.filter((w) => publishedOnTime(recentWeeks.find((x) => x.weekStart === w)?.firstPublishedAt ?? null, publishDeadline(w, settings.scheduling, s.timezone))).length
@@ -263,6 +265,12 @@ adminRoutes.put('/settings', async (c) => {
         if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) fail(422, `${k} must be a positive number.`)
         clean[k] = v
       } else if (t === 'boolean') clean[k] = !!v
+      else if (Array.isArray(defaults[k])) {
+        // Threshold bands, e.g. shopReport.timeOffAnswerDays = [2, 4]
+        const d = defaults[k] as unknown[]
+        if (!Array.isArray(v) || v.length !== d.length || v.some((x) => typeof x !== 'number' || !Number.isFinite(x) || x < 0)) fail(422, `${k} must be ${d.length} positive numbers.`)
+        clean[k] = v
+      }
     }
     await db.insert(schema.settings).values({ key, value: { ...(before[key as keyof typeof before] as object), ...clean } }).onConflictDoUpdate({ target: schema.settings.key, set: { value: { ...(before[key as keyof typeof before] as object), ...clean } } })
   }

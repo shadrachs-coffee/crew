@@ -1,6 +1,6 @@
 # Shop report (regional manager scorecard)
 
-**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
+**Status:** proposed by Dustin Laster, December 2026. **Built on `dustin-1210`** (Dec 10, 2026) as its own page (**Shop report** under My stores). Not built yet, so shown as "No data": everything that needs Touchpoint sales (sales columns, §6 trend and charts), late clock-in review times (needs the attendance review page) and the report card average. Robby still needs to confirm the scope.
 **Source:** the prototype's **Shop report** page (regional managers) in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 **Depends on:** `docs/store-calendar.md` (alerts), `docs/schedule-deadlines.md`, `docs/attendance.md`, and Touchpoint sales (`docs/touchpoint-import.md`) for the trend section. Each section should still work, showing "No data", when its source isn't built yet.
 
@@ -81,7 +81,17 @@ Headcount, average tenure (months), trainees, average report card score, people 
 
 ## Open questions
 
-1. Are these the right checks and thresholds? (All prototype placeholders.)
-2. Should store managers see **their own** scorecard?
-3. Should the summary be **emailed or texted weekly** to regional managers and admins automatically?
-4. Combine this page with the Regional overview (feature 9), or keep them as two tabs?
+*Decided by Dustin Laster, Dec 10, 2026 (confirm with Robby):*
+
+1. **Checks and thresholds:** built with the placeholders above, all in `settings.shopReport` (`shared/shopReport.ts`, bands of [on track up to, watch up to]). **Dustin has changes to send**; update the defaults and this table when he does.
+2. ~~Store managers see their own?~~ **No.** Regional Managers (their stores) and Admins only.
+3. ~~Weekly automatic send?~~ **No.** A **Copy summary** button only.
+4. ~~Combine with the Regional overview?~~ **No, its own page**, next to the Manager report.
+
+Build notes:
+- Response times average the last 90 days (`responseLookbackDays`) and count items still waiting up to now, so leaving things unanswered doesn't look fast. Time-off requests a manager entered for someone aren't counted.
+- Reviews and raises overdue leave out the store manager (their own review is the regional's job). A raise isn't overdue once a recommendation is waiting.
+- Scheduling checks for "this week and next" count from today on. "Days missing Window, Hot Bar or Middle" counts open days only.
+- On time counts only weeks that exist in Crew; older weeks show "Before Crew" in the week table.
+- Timecard checks are "No data" when the store has no Touchpoint timecards in the last 30 days.
+- The page reads every store's data in about 20 queries in total (not per store), to stay inside D1's per-request query limit.

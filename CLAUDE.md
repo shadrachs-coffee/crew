@@ -166,6 +166,7 @@ The original tablet design, kept for reference:
 - Per store: sales, sales per labor hour, labor cost %, average ticket, service time, labor hours, open manager items.
 - Store comparison and top performers across assigned stores.
 - **Manager report** *(requested by Dustin, Dec 10, 2026)*: per Store Manager, for Regional Managers (their stores) and Admins only, never the store managers themselves. Shows average time as a Trainee (hire to first promotion), Trainees now and how long, Trainees who left, and turnover (people who left ÷ average team size, per year, with reasons and how many left in their first 90 days), compared with the average across the viewer's stores. Each promotion or departure counts for whoever was Store Manager that day (`store_managers`). Deactivating someone requires their last day and a reason. Moves between stores aren't counted as turnover yet. Math in `shared/managerStats.ts`.
+- **Shop report** *(decided by Dustin, Dec 10, 2026)*: a scorecard per store for Regional Managers (their stores) and Admins, never store managers. Manager tasks, scheduling, timecards, trend and team checks rated On track / Watch / Behind / No data, a Needs attention list and a Copy summary (no automatic sends). Thresholds in `settings.shopReport` (placeholders). See `docs/shop-report.md`; rules in `shared/shopReport.ts`.
 
 ### 10. Notifications (text)
 - Schedule published, time-off decision, new raise request for a regional, missed punch for a manager.

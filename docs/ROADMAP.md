@@ -79,7 +79,7 @@ Suggested order. Each one says what it needs first.
 | 6 | `feature/attendance` **(late clock-in flags built on `dustin-1210`; review page still to build)** | attendance.md | 1 | Checks Touchpoint clock-ins against the published schedule |
 | 7 | `feature/touchpoint-sales` | touchpoint-import.md (Gross Revenue, All Options, bulk import, workload) | 1 | Starts Phase 4: sales and drink-mix history |
 | 8 | `feature/report-cards` | CLAUDE.md feature 8 | 7 | Grades by position, heat map, best crew |
-| 9 | `feature/shop-report` | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
+| 9 | `feature/shop-report` **(built on `dustin-1210`; sales trend, late clock-in review times and report card scores show "No data" until their sources exist)** | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
 | 10 | `feature/regional-overview` | CLAUDE.md feature 9 | 7 | Sales and labor per store |
 | 11 | `feature/auto-schedule` | auto-schedule.md | 2, 5, 7, 8 + Robby's OK | Needs hours, promos, sales and skill scores to work well |
 
@@ -113,5 +113,6 @@ These are CLAUDE.md open questions that block launch, not features:
 | Dec 10, 2026 | Trainees get a follow-up every 2 weeks while they're a Trainee (replaces the new-hire 2-week and 1-month ones for Trainees) | Dustin | CLAUDE.md feature 5 |
 | Dec 10, 2026 | Manager report for regionals and admins: time as Trainee and turnover per Store Manager; deactivating someone now asks for their last day and why they left | Dustin | CLAUDE.md feature 9 |
 | Dec 10, 2026 | Removed the 2-week and 1-month new-hire follow-ups; the Trainee 2-week check-in covers new people | Dustin | CLAUDE.md feature 5 |
+| Dec 10, 2026 | Shop report: Regional Managers and Admins only (store managers don't see their own); Copy summary, no automatic weekly send; its own page under My stores; spec thresholds as placeholders in `settings.shopReport` (Dustin has changes to send) | Dustin | shop-report.md, CLAUDE.md feature 9 |
 | Dec 10, 2026 | Schedule deadlines: every store publishes each week by Saturday 7 PM, 9 days before it starts; a late week is logged and reported, with no text to the regional (the store manager still gets a reminder 24 hours before); publishing is never blocked | Dustin | schedule-deadlines.md, CLAUDE.md feature 3 |
 | Dec 10, 2026 | Promo days: admins can pick any stores; promos can be edited (managers get an "updated" alert); optional rush window and extra-staff fields; no texts to crew; past and removed promos are kept | Dustin | promos.md, CLAUDE.md feature 12 |

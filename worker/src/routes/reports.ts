@@ -3,9 +3,11 @@
 import { Hono } from 'hono'
 import { inArray } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { allStores, displayName, fail, myManagedStoreIds, type AppEnv } from '../lib/core'
+import { allStores, displayName, fail, loadSettings, myManagedStoreIds, type AppEnv } from '../lib/core'
+import { shopReportFacts } from '../lib/shopReport'
+import { needsAttention, score, summaryText } from '../../../shared/shopReport'
 import { averages, managerRows, type StatPerson } from '../../../shared/managerStats'
-import { addDays, todayIn } from '../../../shared/dates'
+import { addDays, fmtDateLong, todayIn } from '../../../shared/dates'
 
 export const reportRoutes = new Hono<AppEnv>()
 
@@ -57,5 +59,26 @@ reportRoutes.get('/managers', async (c) => {
     rows: rows.map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
     averages: averages(rows),
     noManager: ids.filter((id) => !stints.some((s) => s.storeId === id && s.endDate == null)).map((id) => storeName.get(id) ?? '?'),
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Shop report (docs/shop-report.md): each store's scorecard. Regional managers (their stores) and admins only.
+// ---------------------------------------------------------------------------
+
+reportRoutes.get('/shops', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
+  const ids = new Set(await myManagedStoreIds(db, user))
+  const stores = (await allStores(db)).filter((s) => ids.has(s.id))
+  const rows = await shopReportFacts(db, stores)
+  const settings = await loadSettings(db)
+  return c.json({
+    today: todayIn('America/Chicago'),
+    stores: rows.map((r) => ({ ...r, score: score(r.checks) })),
+    attention: needsAttention(rows),
+    summary: summaryText(rows, `${displayName(user)} · ${fmtDateLong(todayIn('America/Chicago'))}`),
+    thresholds: settings.shopReport,
   })
 })
