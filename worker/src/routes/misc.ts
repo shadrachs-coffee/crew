@@ -23,6 +23,8 @@ import { shiftOut } from './schedule'
 import { buildTimesheet, missedPunches } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
+import { syncAutoFollowUps } from '../lib/followups'
+import { parseCsv } from '../../../shared/csv'
 
 // ---------------------------------------------------------------------------
 // Me & employee views
@@ -135,6 +137,7 @@ dashboardRoutes.get('/', async (c) => {
   const store = await storeById(db, storeId)
   const settings = await loadSettings(db)
   const today = todayIn(store.timezone)
+  await syncAutoFollowUps(db, [storeId])
   const [timeOff, people, followUps, raises, missed] = await Promise.all([
     db.select().from(schema.timeOff).where(and(eq(schema.timeOff.storeId, storeId), eq(schema.timeOff.status, 'pending'))).orderBy(asc(schema.timeOff.startDate)),
     db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true))),
@@ -162,7 +165,9 @@ dashboardRoutes.get('/', async (c) => {
     timeOff: timeOff.map((t) => ({ ...t, name: names.get(t.userId) ?? '?' })),
     reviewsDue: growth.filter((g) => g.reviewDue),
     raisesDue: growth.filter((g) => g.raiseDue),
-    followUps: followUps.map((f) => ({ ...f, name: names.get(f.userId) ?? '?', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
+    // Only follow-ups due within the next week; the full list is under Team → Follow-ups.
+    followUps: followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
+    followUpsOpen: followUps.length,
     raiseRequests: raises.map((r) => ({ ...r, name: names.get(r.userId) ?? '?' })),
     missed,
     onTheClock: [...lastPunch.values()]
@@ -294,36 +299,6 @@ adminRoutes.get('/notifications', async (c) => {
 // ---------------------------------------------------------------------------
 // When I Work team import (open question 10: real export format unknown, so columns match loosely)
 // ---------------------------------------------------------------------------
-
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = []
-  let row: string[] = []
-  let cell = ''
-  let q = false
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]
-    if (q) {
-      if (ch === '"' && text[i + 1] === '"') {
-        cell += '"'
-        i++
-      } else if (ch === '"') q = false
-      else cell += ch
-    } else if (ch === '"') q = true
-    else if (ch === ',' || ch === '\t') {
-      row.push(cell)
-      cell = ''
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++
-      row.push(cell)
-      if (row.some((x) => x.trim())) rows.push(row)
-      row = []
-      cell = ''
-    } else cell += ch
-  }
-  row.push(cell)
-  if (row.some((x) => x.trim())) rows.push(row)
-  return rows
-}
 
 // Edit these lists to match the real When I Work export.
 export const TEAM_COLUMNS: Record<string, string[]> = {

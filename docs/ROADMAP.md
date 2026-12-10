@@ -71,12 +71,12 @@ Suggested order. Each one says what it needs first.
 
 | # | Branch | Spec | Needs first | Why this order |
 |---|---|---|---|---|
-| 1 | `feature/touchpoint-timecards` | touchpoint-import.md (Timecard Audit Log part) | — | **Store hours come from Touchpoint**, so timesheets and payroll for store staff depend on this import |
+| 1 | `feature/touchpoint-timecards` **(timecard import built on `dustin-1210`)** | touchpoint-import.md (Timecard Audit Log part) | — | **Store hours come from Touchpoint**, so timesheets and payroll for store staff depend on this import |
 | 2 | `feature/store-calendar` | store-calendar.md | — | Hours, holidays and alerts are used by almost everything else |
 | 3 | `feature/admin-time` | manager-admin-time.md | 1 | Managers' Crew clock-in for admin work; checks for overlap with Touchpoint hours |
 | 4 | `feature/schedule-deadlines` | schedule-deadlines.md | — | Small; enforces the company standard from day one |
 | 5 | `feature/promos` | promos.md | 2 | Reuses the alert system from #2 |
-| 6 | `feature/attendance` | attendance.md | 1 | Checks Touchpoint clock-ins against the published schedule |
+| 6 | `feature/attendance` **(late clock-in flags built on `dustin-1210`; review page still to build)** | attendance.md | 1 | Checks Touchpoint clock-ins against the published schedule |
 | 7 | `feature/touchpoint-sales` | touchpoint-import.md (Gross Revenue, All Options, bulk import, workload) | 1 | Starts Phase 4: sales and drink-mix history |
 | 8 | `feature/report-cards` | CLAUDE.md feature 8 | 7 | Grades by position, heat map, best crew |
 | 9 | `feature/shop-report` | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
@@ -109,3 +109,4 @@ These are CLAUDE.md open questions that block launch, not features:
 | Dec 9, 2026 | Hand-built shifts outside availability stay a warning, not a block | Dustin | auto-schedule.md, CLAUDE.md feature 3 |
 | Dec 9, 2026 | Store crew and managers clock in on **Touchpoint** in the shop; HQ always uses **Crew's** clock-in; managers use Crew's clock-in for admin work outside the shop. The store tablet kiosk is not the store time clock | Dustin (confirm with Robby) | CLAUDE.md feature 2, attendance.md, touchpoint-import.md, manager-admin-time.md, shop-report.md |
 | Dec 10, 2026 | Store calendar: 60-min shift limits around store hours (warning past that); closures and special hours text store managers; holidays can be set for all stores at once; shifts on closed days are flagged, not removed | Dustin | store-calendar.md, CLAUDE.md feature 3 |
+| Dec 10, 2026 | Automatic follow-ups: new hires at 2 weeks and 1 month; Animals, Shift Leaders and Assistant Managers every 2 months; anyone with more than 3 late clock-ins (over 5 min) in 30 days, counted from the Touchpoint timecard import | Dustin | CLAUDE.md feature 5, attendance.md |

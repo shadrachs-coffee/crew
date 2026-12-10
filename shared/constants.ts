@@ -1,3 +1,4 @@
+import { DEFAULT_FOLLOW_UP_RULES, type FollowUpRules } from './followups'
 export const POSITIONS = ['window', 'hot_bar', 'middle', 'line_buster', 'floater'] as const
 export type Position = (typeof POSITIONS)[number]
 export const POSITION_LABEL: Record<Position, string> = {
@@ -75,6 +76,7 @@ export interface Settings {
   permissions: {
     crewSeeReportCards: boolean
   }
+  followUps: FollowUpRules
   hq: {
     timesheetApproverId: number | null // the accountant who approves Headquarters timesheets (Corey)
   }
@@ -89,6 +91,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  followUps: DEFAULT_FOLLOW_UP_RULES,
   reviews: { traineeReviewDays: 90, traineeRaiseDays: 90, reviewDays: 180, raiseDays: 365, dueSoonDays: 14 },
   scheduling: {
     weeksAhead: 13,

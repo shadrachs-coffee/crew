@@ -13,6 +13,8 @@ import { hqRoutes } from './routes/hq'
 import { payPeriodJob, payPeriodRoutes } from './routes/payperiods'
 import { availabilityRoutes } from './routes/availability'
 import { calendarRoutes } from './routes/calendar'
+import { touchpointRoutes } from './routes/touchpoint'
+import { followUpJob } from './lib/followups'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -56,6 +58,7 @@ app.route('/hq', hqRoutes)
 app.route('/pay-periods', payPeriodRoutes)
 app.route('/availability', availabilityRoutes)
 app.route('/calendar', calendarRoutes)
+app.route('/touchpoint', touchpointRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {
@@ -68,6 +71,6 @@ export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = makeDb(env)
-    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db)]))
+    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db), followUpJob(db)]))
   },
 } satisfies ExportedHandler<Env>

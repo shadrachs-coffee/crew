@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useLocation } from 'wouter'
 import { POSITION_LABEL, ROLE_LABEL } from '../../../shared/constants'
 import { fmtDate, fmtDateLong, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
@@ -7,6 +8,7 @@ import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, Segm
 import { PayPeriodBanner } from './Payroll'
 import { AvailabilityRequestsPanel } from './Availability'
 import { StoreCalendarPanel } from './Calendar'
+import { FollowUpModal, KindPill } from './FollowUps'
 
 interface Dash {
   store: Store
@@ -34,7 +36,7 @@ export function DashboardPage() {
   const q = useApi<Dash>(store ? `/dashboard?storeId=${store.id}` : null, { refetchInterval: 60_000 })
   const weeks = useApi<WeekStatus[]>(store ? `/schedule/weeks?storeId=${store.id}` : null)
   const review = useAction((id: number) => api(`/team/${id}/review`, { body: {} }))
-  const done = useAction((id: number) => api(`/follow-ups/${id}/done`, { body: {} }))
+  const [openFollowUp, setOpenFollowUp] = useState<number | null>(null)
   if (!store) return <Empty title="No store assigned">Ask an admin to assign you to a store.</Empty>
   if (q.isLoading || !q.data) return <Loading />
   const d = q.data
@@ -139,7 +141,16 @@ export function DashboardPage() {
               <div className="flex flex-col gap-2">
                 <Eyebrow>Follow-ups</Eyebrow>
                 {d.followUps.map((f) => (
-                  <Row key={f.id} title={f.name} meta={<span className={cx(f.dueDate < d.today && 'text-accent')}>{`Due ${fmtDate(f.dueDate)} · ${f.note}`}</span>} actions={<Button size="sm" icon="check" onClick={() => done.mutate(f.id)}>Done</Button>} />
+                  <Row
+                    key={f.id}
+                    title={
+                      <span className="flex flex-wrap items-center gap-2">
+                        {f.name} <KindPill kind={f.kind} />
+                      </span>
+                    }
+                    meta={<span className={cx(f.dueDate < d.today && 'text-accent')}>{`Due ${fmtDate(f.dueDate)} · ${f.note}`}</span>}
+                    actions={<Button size="sm" onClick={() => setOpenFollowUp(f.id)}>Open</Button>}
+                  />
                 ))}
               </div>
             )}
@@ -160,6 +171,7 @@ export function DashboardPage() {
           </div>
         </Panel>
       </div>
+      {openFollowUp != null && <FollowUpModal id={openFollowUp} onClose={() => setOpenFollowUp(null)} />}
     </div>
   )
 }

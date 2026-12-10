@@ -3,10 +3,11 @@ import { ACCESS, ACCESS_LABEL, ROLE_LABEL, ROLES, type Access, type Role } from 
 import { fmtDate, fmtMoney, fmtPhone } from '../../../shared/dates'
 import { canRecommendRaise, percentChange } from '../../../shared/rules'
 import { useApp } from '../App'
-import { api, useAction, useApi, type FollowUp, type Person, type RaiseRequest } from '../lib/api'
+import { api, useAction, useApi, type Person, type RaiseRequest } from '../lib/api'
 import { localToday } from '../lib/util'
 import { Button, Checkbox, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, PageHeader, Pill, Row, Segmented, Select, Textarea, toast, type Status } from '../ui/kit'
 import { PreferencesModal } from './Availability'
+import { FollowUpsTab } from './FollowUps'
 import { preferenceSummary, type Availability, type Preferences } from '../../../shared/availability'
 
 const dollarsToCents = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100))
@@ -27,7 +28,8 @@ const RAISE_STATUS: Record<RaiseRequest['status'], [Status, string]> = {
 export function TeamPage() {
   const { store, me } = useApp()
   const isAdmin = me.user.access === 'admin'
-  const [tab, setTab] = useState<'team' | 'follow' | 'raises'>('team')
+  const openFollowUp = Number(new URLSearchParams(window.location.search).get('followup')) || null
+  const [tab, setTab] = useState<'team' | 'follow' | 'raises'>(openFollowUp ? 'follow' : 'team')
   const [scope, setScope] = useState<'store' | 'admins'>('store')
   const [showFormer, setShowFormer] = useState(false)
   const [selected, setSelected] = useState<Person | null>(null)
@@ -118,7 +120,7 @@ export function TeamPage() {
           </div>
         ))}
 
-      {tab === 'follow' && <FollowUps storeId={store.id} people={people} />}
+      {tab === 'follow' && <FollowUpsTab storeId={store.id} people={people} openId={openFollowUp} />}
       {tab === 'raises' && <StoreRaises storeId={store.id} />}
 
       {selected && <PersonModal person={selected} onClose={() => setSelected(null)} />}
@@ -129,69 +131,6 @@ export function TeamPage() {
 }
 
 // ---------------------------------------------------------------------------
-
-function FollowUps({ storeId, people }: { storeId: number; people: Person[] }) {
-  const q = useApi<FollowUp[]>(`/follow-ups?storeId=${storeId}`)
-  const [userId, setUserId] = useState<number | ''>('')
-  const [note, setNote] = useState('')
-  const [dueDate, setDueDate] = useState(localToday())
-  const add = useAction(() => api('/follow-ups', { body: { userId, note, dueDate } }))
-  const done = useAction((id: number) => api(`/follow-ups/${id}/done`, { method: 'POST' }))
-  const today = localToday()
-  return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
-      <div className="flex flex-col gap-2">
-        {q.isLoading ? (
-          <Loading />
-        ) : !q.data?.length ? (
-          <Empty title="No open follow-ups" />
-        ) : (
-          q.data.map((f) => (
-            <Row
-              key={f.id}
-              attention={f.dueDate < today}
-              title={f.name}
-              meta={`${f.note} · due ${fmtDate(f.dueDate)}`}
-              actions={
-                <Button size="sm" icon="check" onClick={() => done.mutate(f.id, { onSuccess: () => toast('Follow-up done.') })}>
-                  Done
-                </Button>
-              }
-            />
-          ))
-        )}
-      </div>
-      <div className="flex h-fit flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-        <Eyebrow>New follow-up</Eyebrow>
-        <Field label="Team member">
-          <Select value={userId} onChange={(e) => setUserId(Number(e.target.value) || '')}>
-            <option value="">Choose…</option>
-            {people.filter((p) => p.active).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Note">
-          <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-        </Field>
-        <Field label="Due">
-          <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-        </Field>
-        <ErrorNote error={add.error} />
-        <Button
-          variant="primary"
-          disabled={!userId || !note.trim()}
-          loading={add.isPending}
-          onClick={() => add.mutate(undefined, { onSuccess: () => (setNote(''), toast('Follow-up added.')) })}
-        >
-          Add follow-up
-        </Button>
-      </div>
-    </div>
-  )
-}
 
 function StoreRaises({ storeId }: { storeId: number }) {
   const q = useApi<RaiseRequest[]>('/raises')

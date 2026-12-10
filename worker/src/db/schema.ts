@@ -36,6 +36,8 @@ export const users = sqliteTable(
     lastReviewDate: text('last_review_date'),
     lastRaiseDate: text('last_raise_date'),
     pinHash: text('pin_hash'),
+    // Name as Touchpoint writes it ("First Last"), when it differs from the Crew name. Used to match timecards.
+    touchpointName: text('touchpoint_name'),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
     createdAt: integer('created_at').notNull(),
   },
@@ -138,7 +140,9 @@ export const punches = sqliteTable(
     at: integer('at').notNull(), // UTC ms
     breakPaid: integer('break_paid', { mode: 'boolean' }), // only on break_start
     // kiosk: store tablet. manager: a manager's fix. web: HQ person clocking in live. self_entry: HQ person adding time afterwards.
-    source: text('source', { enum: ['kiosk', 'manager', 'web', 'self_entry'] }).notNull(),
+    // touchpoint: imported from a Touchpoint Timecard Audit Log (externalId = Touchpoint shift ID).
+    source: text('source', { enum: ['kiosk', 'manager', 'web', 'self_entry', 'touchpoint'] }).notNull(),
+    externalId: text('external_id'),
     deviceId: text('device_id'),
     // Approximate location of a live web punch (rounded to ~100 m), when the browser shared it.
     lat: real('lat'),
@@ -178,10 +182,15 @@ export const followUps = sqliteTable('follow_ups', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('user_id').notNull().references(() => users.id),
   storeId: integer('store_id').notNull().references(() => stores.id),
+  // manual, or created automatically: new_hire_2w, new_hire_1m, role_checkin, late (shared/followups.ts)
+  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'role_checkin', 'late'] }).notNull().default('manual'),
   note: text('note').notNull(),
   dueDate: text('due_date').notNull(),
+  triggerDate: text('trigger_date'), // late: the date of the late clock-in that triggered it
   doneAt: integer('done_at'),
-  createdBy: integer('created_by').notNull().references(() => users.id),
+  doneBy: integer('done_by').references(() => users.id),
+  outcome: text('outcome'), // what the manager noted when finishing it
+  createdBy: integer('created_by').references(() => users.id), // null = created automatically
   createdAt: integer('created_at').notNull(),
 })
 
@@ -359,4 +368,64 @@ export const storeAlerts = sqliteTable(
     acknowledgedAt: integer('acknowledged_at'),
   },
   (t) => [index('store_alerts_store').on(t.storeId, t.acknowledgedAt)],
+)
+
+// ---- Touchpoint timecard import and late clock-ins ----
+
+export const touchpointImports = sqliteTable('touchpoint_imports', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  storeId: integer('store_id')
+    .notNull()
+    .references(() => stores.id),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id),
+  kind: text('kind', { enum: ['timecards'] }).notNull(),
+  fromDate: text('from_date').notNull(),
+  toDate: text('to_date').notNull(),
+  shifts: integer('shifts').notNull(),
+  unmatched: integer('unmatched').notNull(),
+  createdAt: integer('created_at').notNull(),
+})
+
+/** Timecard problems from the last import covering a date: missed clock-outs, after-the-fact entries, edits. */
+export const touchpointFlags = sqliteTable(
+  'touchpoint_flags',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    importId: integer('import_id')
+      .notNull()
+      .references(() => touchpointImports.id),
+    userId: integer('user_id').references(() => users.id),
+    date: text('date').notNull(),
+    kind: text('kind', { enum: ['missed_out', 'retro', 'edit'] }).notNull(),
+    text: text('text').notNull(),
+  },
+  (t) => [index('touchpoint_flags_store_date').on(t.storeId, t.date)],
+)
+
+/** Late clock-ins against published shifts. Each person, day and shift start is flagged once. */
+export const attendanceFlags = sqliteTable(
+  'attendance_flags',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    date: text('date').notNull(),
+    kind: text('kind', { enum: ['late'] }).notNull(),
+    scheduledAt: integer('scheduled_at').notNull(),
+    clockInAt: integer('clock_in_at').notNull(),
+    minutesLate: integer('minutes_late').notNull(),
+    // open until reviewed on the Attendance page (docs/attendance.md); disregarded ones don't count
+    status: text('status', { enum: ['open', 'logged', 'disregarded'] }).notNull().default('open'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('attendance_flags_unique').on(t.userId, t.date, t.scheduledAt), index('attendance_flags_user').on(t.userId, t.date)],
 )

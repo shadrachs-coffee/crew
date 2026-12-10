@@ -223,6 +223,9 @@ export interface FollowUp {
   doneAt: number | null
   name: string
   due?: boolean
+  kind: import('../../../shared/followups').FollowUpKind
+  auto?: boolean
+  outcome?: string | null
 }
 
 export type { Settings }

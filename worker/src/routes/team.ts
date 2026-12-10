@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import {
   allStores,
@@ -20,7 +20,9 @@ import {
 } from '../lib/core'
 import { notify } from '../lib/sms'
 import { ACCESS, ROLES, type Role } from '../../../shared/constants'
-import { isValidDate, normalizePhone, todayIn } from '../../../shared/dates'
+import { addDays, daysBetween, fmtTimeIn, isValidDate, normalizePhone, todayIn, zonedToUtc } from '../../../shared/dates'
+import { FOLLOW_UP_KIND_LABEL } from '../../../shared/followups'
+import { syncAutoFollowUps } from '../lib/followups'
 import {
   canDecideRaise,
   canEditPayAndRole,
@@ -28,8 +30,10 @@ import {
   canOverseeStore,
   canRecommendRaise,
   canSeeWages,
+  buildSessions,
   growthSchedule,
   isValidPin,
+  shiftMinutes,
 } from '../../../shared/rules'
 import { hqStore } from './hq'
 
@@ -289,13 +293,15 @@ followUpRoutes.get('/', async (c) => {
   const db = c.get('db')
   const sid = intParam(c.req.query('storeId'), 'store')
   requireManager(c.get('user'), sid)
+  // Automatic follow-ups (new hires, 2-month check-ins, late clock-ins) are created as they come due.
+  await syncAutoFollowUps(db, [sid])
   const rows = await db
-    .select({ f: schema.followUps, firstName: schema.users.firstName, lastName: schema.users.lastName })
+    .select({ f: schema.followUps, firstName: schema.users.firstName, lastName: schema.users.lastName, role: schema.users.role })
     .from(schema.followUps)
     .innerJoin(schema.users, eq(schema.users.id, schema.followUps.userId))
     .where(c.req.query('all') === '1' ? eq(schema.followUps.storeId, sid) : and(eq(schema.followUps.storeId, sid), isNull(schema.followUps.doneAt)))
     .orderBy(asc(schema.followUps.dueDate))
-  return c.json(rows.map((r) => ({ ...r.f, name: `${r.firstName} ${r.lastName}` })))
+  return c.json(rows.map((r) => ({ ...r.f, name: `${r.firstName} ${r.lastName}`, role: r.role, auto: r.f.kind !== 'manual' })))
 })
 
 followUpRoutes.post('/', async (c) => {
@@ -308,19 +314,95 @@ followUpRoutes.post('/', async (c) => {
   if (!isValidDate(b.dueDate)) fail(422, 'Pick a due date.')
   const [row] = await db
     .insert(schema.followUps)
-    .values({ userId: u.id, storeId: u.storeId!, note: b.note.trim(), dueDate: b.dueDate, createdBy: user.id, createdAt: Date.now() })
+    .values({ userId: u.id, storeId: u.storeId!, kind: 'manual', note: b.note.trim(), dueDate: b.dueDate, createdBy: user.id, createdAt: Date.now() })
     .returning()
   return c.json(row)
 })
 
 followUpRoutes.post('/:id/done', async (c) => {
   const db = c.get('db')
+  const user = c.get('user')
+  const id = intParam(c.req.param('id'))
+  const b = await body<{ outcome?: string }>(c).catch(() => ({}) as { outcome?: string })
+  const f = await db.query.followUps.findFirst({ where: eq(schema.followUps.id, id) })
+  if (!f) fail(404, 'Not found.')
+  requireManager(user, f.storeId)
+  if (f.doneAt) fail(409, 'That follow-up is already done.')
+  const outcome = b.outcome?.trim() || null
+  await db.update(schema.followUps).set({ doneAt: Date.now(), doneBy: user.id, outcome }).where(eq(schema.followUps.id, id))
+  // A finished 2-month check-in schedules the next one.
+  if (f.kind === 'role_checkin') await syncAutoFollowUps(db, [f.storeId])
+  return c.json({ ok: true })
+})
+
+/** What a manager needs in front of them for the conversation. */
+followUpRoutes.get('/:id/summary', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
   const id = intParam(c.req.param('id'))
   const f = await db.query.followUps.findFirst({ where: eq(schema.followUps.id, id) })
   if (!f) fail(404, 'Not found.')
-  requireManager(c.get('user'), f.storeId)
-  await db.update(schema.followUps).set({ doneAt: Date.now() }).where(eq(schema.followUps.id, id))
-  return c.json({ ok: true })
+  requireManager(user, f.storeId)
+  const [p, store, settings] = await Promise.all([getPerson(db, f.userId), db.query.stores.findFirst({ where: eq(schema.stores.id, f.storeId) }), loadSettings(db)])
+  const tz = store?.timezone ?? 'America/Chicago'
+  const today = todayIn(tz)
+  const from90 = addDays(today, -90)
+  const from28 = addDays(today, -28)
+  const [lates, shifts, punches, prefs, history, flags] = await Promise.all([
+    db
+      .select()
+      .from(schema.attendanceFlags)
+      .where(and(eq(schema.attendanceFlags.userId, p.id), gte(schema.attendanceFlags.date, from90), ne(schema.attendanceFlags.status, 'disregarded')))
+      .orderBy(desc(schema.attendanceFlags.date)),
+    db.select().from(schema.shifts).where(and(eq(schema.shifts.userId, p.id), gte(schema.shifts.date, from28), lte(schema.shifts.date, addDays(today, 14)))),
+    db
+      .select()
+      .from(schema.punches)
+      .where(and(eq(schema.punches.userId, p.id), isNull(schema.punches.deletedAt), gte(schema.punches.at, zonedToUtc(from28, 0, tz)), lte(schema.punches.at, zonedToUtc(today, 0, tz)))),
+    db.query.preferences.findFirst({ where: eq(schema.preferences.userId, p.id) }),
+    db
+      .select({ f: schema.followUps, firstName: schema.users.firstName, lastName: schema.users.lastName })
+      .from(schema.followUps)
+      .leftJoin(schema.users, eq(schema.users.id, schema.followUps.doneBy))
+      .where(and(eq(schema.followUps.userId, p.id), ne(schema.followUps.id, f.id)))
+      .orderBy(desc(schema.followUps.dueDate))
+      .limit(6),
+    db.select().from(schema.touchpointFlags).where(and(eq(schema.touchpointFlags.userId, p.id), gte(schema.touchpointFlags.date, from28))).orderBy(desc(schema.touchpointFlags.date)),
+  ])
+  const past = shifts.filter((s) => s.date < today)
+  const { sessions } = buildSessions(punches, Date.now())
+  const g = growthSchedule(p, settings, today)
+  return c.json({
+    followUp: { ...f, label: FOLLOW_UP_KIND_LABEL[f.kind] },
+    person: {
+      id: p.id,
+      name: displayName(p),
+      role: p.role,
+      hireDate: p.hireDate,
+      daysEmployed: p.hireDate ? daysBetween(p.hireDate, today) : null,
+      lastRaiseDate: p.lastRaiseDate,
+      nextReview: g.nextReview,
+      nextRaise: g.nextRaise,
+    },
+    attendance: {
+      late30: lates.filter((l) => l.date >= addDays(today, -30)).length,
+      late90: lates.length,
+      lates: lates.slice(0, 8).map((l) => ({ date: l.date, minutesLate: l.minutesLate, scheduled: fmtTimeIn(l.scheduledAt, tz), clockedIn: fmtTimeIn(l.clockInAt, tz), status: l.status })),
+    },
+    hours: {
+      // Last 4 weeks, through yesterday
+      scheduledMinutes: past.reduce((n, s) => n + shiftMinutes(s), 0),
+      // Only completed shifts: a missing clock-out isn't counted as hours.
+      workedMinutes: sessions.filter((s) => !s.open).reduce((n, s) => n + s.workedMinutes, 0),
+      shiftsScheduled: past.length,
+      shiftsWorked: sessions.filter((s) => !s.open).length,
+      missingClockOuts: sessions.filter((s) => s.open).length,
+      upcomingShifts: shifts.filter((s) => s.date >= today).length,
+    },
+    timecardFlags: flags.map((x) => ({ date: x.date, kind: x.kind, text: x.text })),
+    preferences: prefs ? { favorites: Object.entries(prefs.positions).filter(([, v]) => v === 'like').map(([k]) => k), avoid: Object.entries(prefs.positions).filter(([, v]) => v === 'avoid').map(([k]) => k), time: prefs.time } : null,
+    history: history.map((h) => ({ id: h.f.id, kind: h.f.kind, label: FOLLOW_UP_KIND_LABEL[h.f.kind], note: h.f.note, dueDate: h.f.dueDate, doneAt: h.f.doneAt, outcome: h.f.outcome, doneBy: h.firstName ? `${h.firstName} ${h.lastName}` : null })),
+  })
 })
 
 // ---------------------------------------------------------------------------

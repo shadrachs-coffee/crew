@@ -22,7 +22,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -101,7 +101,7 @@ const ROSTER: [Role, number, number][] = [
   ['barista', 1200, 6],
   ['barista', 1175, 3],
   ['trainee', 1100, 2.6],
-  ['trainee', 1100, 1],
+  ['trainee', 1100, 0.35], // hired in the last few weeks: gets the new-hire follow-ups
 ]
 const storeTeams = new Map<number, Person[]>()
 let nameSeq = 0
@@ -174,14 +174,25 @@ for (const sh of shifts)
 const worked = new Map<string, number>() // userId:storeId:week -> minutes, for approvals
 const forgotDate = weekdayIndex(addDays(today, -1)) === 6 ? addDays(today, -2) : addDays(today, -1)
 const jitter = (seed: number) => ((seed * 7919) % 11) - 5
+// Late clock-ins at Caraway Road: one barista 4 times in the last 30 days (triggers the late follow-up),
+// another twice (doesn't).
+const LATE_PEOPLE = new Map([[storeTeams.get(1)![7].id, 4], [storeTeams.get(1)![9].id, 2]])
+const lateLeft = new Map(LATE_PEOPLE)
+const lateShiftIds = new Set<number>()
+for (const sh of [...shifts].sort((a, b) => b.date.localeCompare(a.date))) {
+  const left = lateLeft.get(sh.userId) ?? 0
+  if (left > 0 && sh.date < today && sh.date >= addDays(today, -30)) (lateShiftIds.add(sh.id), lateLeft.set(sh.userId, left - 1))
+}
 for (const sh of shifts) {
   if (sh.date > today) continue
   const startsAt = zonedToUtc(sh.date, sh.start, TZ)
   const endsAt = zonedToUtc(sh.date, sh.end, TZ)
   if (startsAt > now) continue
-  const inAt = startsAt + jitter(sh.id) * 60_000
+  const inAt = startsAt + (lateShiftIds.has(sh.id) ? 8 + (sh.id % 4) * 4 : jitter(sh.id)) * 60_000
+  if (lateShiftIds.has(sh.id))
+    insert('attendance_flags', { store_id: sh.storeId, user_id: sh.userId, date: sh.date, kind: 'late', scheduled_at: startsAt, clock_in_at: inAt, minutes_late: Math.round((inAt - startsAt) / 60_000), status: 'open', created_at: now })
   const pun = (type: string, at: number, extra: Record<string, unknown> = {}) =>
-    insert('punches', { user_id: sh.userId, store_id: sh.storeId, type, at, break_paid: null, source: 'kiosk', device_id: null, deleted_at: null, created_at: at, ...extra })
+    insert('punches', { user_id: sh.userId, store_id: sh.storeId, type, at, break_paid: null, source: 'touchpoint', external_id: `seed-${sh.id}`, device_id: null, deleted_at: null, created_at: at, ...extra })
   pun('clock_in', inAt)
   const mid = startsAt + (endsAt - startsAt) / 2
   const len = sh.end - sh.start

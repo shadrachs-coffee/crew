@@ -1,6 +1,6 @@
 # Attendance: late clock-ins and no-shows
 
-**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
+**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope. **Partly built on `dustin-1210`** (Dec 10, 2026): late clock-ins are flagged after each Touchpoint timecard import (`attendance_flags`) and feed the automatic late follow-up (more than 3 in 30 days). The Attendance review page (log / disregard), no clock-in flags and the attendance record are still to build.
 **Source:** the prototype's **Attendance** page in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 
 **Source of clock-ins** *(decided by Dustin, Dec 9, 2026)*: store employees and managers clock in on **Touchpoint** in the shop, so attendance is checked against the **Touchpoint Timecard Audit Log import** (`docs/touchpoint-import.md`), the same way the prototype does it. Crew's own clock-ins (HQ staff and managers' admin time) aren't scheduled shifts and aren't checked for lateness.
