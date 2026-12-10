@@ -68,7 +68,7 @@ As built:
 1. Only the **Manager** job title (`adminTime.roles: ['manager']`). Add `assistant_manager` to the setting to include them.
 2. Approved admin time **counts toward overtime** (`adminTime.countsTowardOvertime: true`). Hourly managers' hours away from the shop are hours worked, so this is the safe default.
 3. Paid at the person's **same wage** in the payroll report's estimate. The CSV shows admin hours in their own column (included in the total) so payroll can pay a different rate if needed.
-4. Approve by the **payroll deadline**. Regional managers are texted with the Monday and Tuesday payroll reminders if admin time is waiting. Anything still unapproved at the deadline is logged (audit log) and isn't in that payroll; the report shows it as "admin waiting for regional".
+4. Approve by the **payroll deadline**. Regional managers aren't texted (they never are); they see the count on the Regional page panel and the Overview nav item. Anything still unapproved at the deadline is logged (audit log) and isn't in that payroll; the report shows it as "admin waiting for regional".
 
 Build notes:
 - Admin time is its own table, not punches, so it never mixes into Touchpoint timesheets, attendance or missed-punch checks.

@@ -221,22 +221,11 @@ export async function payPeriodJob(env: Env, db: DB, now = Date.now()) {
       .onConflictDoNothing()
       .returning()
     if (!claimed.length) continue
-    // Store managers' admin time waiting for the regional manager (docs/manager-admin-time.md).
+    // Store managers' admin time still waiting for the regional manager at the deadline is logged (no text;
+    // regionals see it on the Regional page and the payroll report).
     const adminWaiting = s.kind === 'store' ? people.filter((l) => l.adminWaitingMinutes > 0) : []
-    if (adminWaiting.length) {
-      const regionalIds = (await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.storeId, s.id))).map((r) => r.userId)
-      const who = adminWaiting.map((l) => l.name).join(', ')
-      await notify(
-        env,
-        db,
-        regionalIds,
-        'payroll_deadline',
-        kind === 'late'
-          ? `${who}'s admin time at ${s.name} for ${range} wasn't approved by the payroll deadline, so it isn't in this payroll. Approve it in Crew → Regional.`
-          : `Payroll: approve ${who}'s admin time at ${s.name} for ${range} by ${due} in Crew → Regional.`,
-      )
-      if (kind === 'late') await audit(db, null, { action: 'late', entity: 'admin_time', entityId: `${s.id}:${p.payday}`, storeId: s.id, after: { people: adminWaiting.map((l) => ({ userId: l.userId, minutes: l.adminWaitingMinutes })) } })
-    }
+    if (adminWaiting.length && kind === 'late')
+      await audit(db, null, { action: 'late', entity: 'admin_time', entityId: `${s.id}:${p.payday}`, storeId: s.id, after: { people: adminWaiting.map((l) => ({ userId: l.userId, minutes: l.adminWaitingMinutes })) } })
     if (status.finalized) continue
     const open = [status.unapproved && s.kind !== 'hq' ? `${status.unapproved} unapproved week${status.unapproved === 1 ? '' : 's'}` : '', status.needsFix ? `${status.needsFix} missing clock-out${status.needsFix === 1 ? '' : 's'}` : '']
       .filter(Boolean)
@@ -256,9 +245,8 @@ export async function payPeriodJob(env: Env, db: DB, now = Date.now()) {
     const managers = (await db.select().from(schema.users).where(and(eq(schema.users.storeId, s.id), eq(schema.users.access, 'manager'), eq(schema.users.active, true)))).map((u) => u.id)
     if (kind === 'late') {
       await audit(db, null, { action: 'late', entity: 'pay_period', entityId: `${s.id}:${p.payday}`, storeId: s.id, after: { open } })
-      const regionals = (await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.storeId, s.id))).map((r) => r.userId)
+      // The regional manager sees it on the payroll report and overview (never texted).
       await notify(env, db, managers, 'payroll_deadline', `${s.name} missed the payroll deadline (${due}) for ${range}: ${open}. Finish timesheets now in Crew → Timesheets.`)
-      await notify(env, db, regionals, 'payroll_deadline', `${s.name} missed the payroll deadline for ${range}: ${open}.`)
     } else {
       await notify(env, db, managers, 'payroll_deadline', `Payroll: ${s.name} timesheets for ${range} are due ${due}. Still open: ${open}.`)
     }

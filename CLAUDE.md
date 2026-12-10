@@ -172,12 +172,13 @@ The original tablet design, kept for reference:
 - **Shop report** *(decided by Dustin, Dec 10, 2026)*: a scorecard per store for Regional Managers (their stores) and Admins, never store managers. Manager tasks, scheduling, timecards, trend and team checks rated On track / Watch / Behind / No data, a Needs attention list and a Copy summary (no automatic sends). Thresholds in `settings.shopReport` (revised by Dustin Dec 10: rates where store size matters, at least 3 items before rating a response time, holiday and promo weeks skipped, build time not rated, stores show New for their first 4 weeks; tune from real data). See `docs/shop-report.md`; rules in `shared/shopReport.ts`.
 
 ### 10. Notifications (text)
-- Schedule published, time-off decision, new raise request for a regional, missed punch for a manager.
+- Schedule published, time-off decision, missed punch for a manager.
+- **Regional Managers are never texted** *(decided by Dustin, Dec 10, 2026)*. Everything for them (raise requests, late payroll, admin time to approve, late schedules) is in Crew: nav counts, the Regional page and reports. `notify()` skips anyone with Regional access.
 
 ### 11. Payroll export
 - **Pay periods:** every two weeks, paid Fridays (e.g., Dec 11 and Dec 25, 2026). A payday pays the two Mon–Sun weeks ending the Sunday before (Dec 11 pays Nov 23 – Dec 6). Settings: `payroll`.
 - **Deadline:** store managers approve every timesheet and fix missing clock-outs, and HQ staff close out their own time, by **Tuesday 12:00 PM** of payday week.
-- Reminders go to managers (and HQ staff with open time) Monday and Tuesday at 8 AM. At the deadline, any location not finalized is **logged as late** (audit log + `pay_period_notices`) and its Regional Manager is texted; Corey is texted for HQ. Late stays marked even after it's finished.
+- Reminders go to managers (and HQ staff with open time) Monday and Tuesday at 8 AM. At the deadline, any location not finalized is **logged as late** (audit log + `pay_period_notices`) and shows on its Regional Manager's payroll report and overview (no text); Corey is texted for HQ. Late stays marked even after it's finished.
 - **Payroll report:** Corey (accountant) and admins see every location's status and hours per person per week and export all locations as one CSV. Regionals see their stores; managers see a banner on their dashboard.
 - Export approved hours per pay period. The payroll provider and format are TBD. Build the export so the format can be added later without reworking timesheets.
 

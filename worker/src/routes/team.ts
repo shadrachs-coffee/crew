@@ -18,7 +18,6 @@ import {
   type CurrentUser,
   type DB,
 } from '../lib/core'
-import { notify } from '../lib/sms'
 import { ACCESS, LEFT_REASONS, ROLES, type Role } from '../../../shared/constants'
 import { addDays, daysBetween, fmtTimeIn, isValidDate, normalizePhone, todayIn, zonedToUtc } from '../../../shared/dates'
 import { FOLLOW_UP_KIND_LABEL, gradeSinceOf, validateWait, waitStreak } from '../../../shared/followups'
@@ -553,8 +552,7 @@ raiseRoutes.post('/', async (c) => {
     .returning()
   await audit(db, user, { action: 'request', entity: 'raise_request', entityId: row.id, storeId: u.storeId, after: row })
   await closeRaiseCheck(db, u, user, 'recommended', row.note, row.id)
-  const regionals = await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.storeId, u.storeId!))
-  c.executionCtx.waitUntil(notify(c.env, db, regionals.map((r) => r.userId), 'raise_request', `New raise/promotion request for ${displayName(u)}. Review it in Crew.`))
+  // No text: the regional manager sees it under Raise approvals (regionals are never texted).
   return c.json(row)
 })
 

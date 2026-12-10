@@ -153,13 +153,14 @@ interface NavItem {
 function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
   const { me, isManager, isOverseer, store } = useApp()
   const raises = useApi<{ status: string; canDecide?: boolean }[]>(isOverseer ? '/raises?status=' : null)
+  const adminTime = useApi<{ toApprove: number }>(isOverseer ? '/admin-time/review' : null)
   const dash = useApi<{ timeOff: unknown[]; missed: unknown[]; attendanceOpen?: number }>(isManager && store ? `/dashboard?storeId=${store.id}` : null)
   const sections: { title?: string; items: NavItem[] }[] = []
   if (isOverseer) {
     sections.push({
       title: me.user.access === 'admin' ? 'All stores' : 'My stores',
       items: [
-        { href: '/regional', label: 'Overview', icon: 'chart', mobile: true },
+        { href: '/regional', label: 'Overview', icon: 'chart', mobile: true, count: adminTime.data?.toApprove },
         { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
         { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
         { href: '/shop-report', label: 'Shop report', icon: 'check' },
