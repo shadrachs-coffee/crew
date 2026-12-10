@@ -475,7 +475,10 @@ export const touchpointFlags = sqliteTable(
   (t) => [index('touchpoint_flags_store_date').on(t.storeId, t.date)],
 )
 
-/** Late clock-ins against published shifts. Each person, day and shift start is flagged once. */
+/**
+ * Late clock-ins and no clock-ins against published shifts (docs/attendance.md). Each person, day and shift
+ * start is flagged once. Managers log them to the attendance record or disregard them with a reason.
+ */
 export const attendanceFlags = sqliteTable(
   'attendance_flags',
   {
@@ -486,16 +489,45 @@ export const attendanceFlags = sqliteTable(
     userId: integer('user_id')
       .notNull()
       .references(() => users.id),
+    shiftId: integer('shift_id'), // not a foreign key: the shift may be deleted later and the flag stays
     date: text('date').notNull(),
-    kind: text('kind', { enum: ['late'] }).notNull(),
+    kind: text('kind', { enum: ['late', 'no_show'] }).notNull(),
     scheduledAt: integer('scheduled_at').notNull(),
-    clockInAt: integer('clock_in_at').notNull(),
+    clockInAt: integer('clock_in_at'), // null for a no clock-in
     minutesLate: integer('minutes_late').notNull(),
-    // open until reviewed on the Attendance page (docs/attendance.md); disregarded ones don't count
+    // open until reviewed on the Attendance page; disregarded ones don't count anywhere
     status: text('status', { enum: ['open', 'logged', 'disregarded'] }).notNull().default('open'),
+    disregardReason: text('disregard_reason', { enum: ['approved_later', 'swap', 'clock_problem', 'verified', 'other'] }),
+    disregardNote: text('disregard_note'),
+    decidedBy: integer('decided_by').references(() => users.id),
+    decidedAt: integer('decided_at'),
+    createdAt: integer('created_at').notNull(), // when it was first found (kept when re-imports re-check the day)
+  },
+  (t) => [uniqueIndex('attendance_flags_unique').on(t.userId, t.date, t.scheduledAt), index('attendance_flags_user').on(t.userId, t.date), index('attendance_flags_store_status').on(t.storeId, t.status)],
+)
+
+/** The attendance record: logged flags and managers' own notes. Kept for good; the page shows 90 days. */
+export const attendanceLog = sqliteTable(
+  'attendance_log',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    date: text('date').notNull(),
+    kind: text('kind', { enum: ['late', 'no_show', 'note'] }).notNull(),
+    text: text('text').notNull(),
+    comment: text('comment'),
+    flagId: integer('flag_id').references(() => attendanceFlags.id),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
     createdAt: integer('created_at').notNull(),
   },
-  (t) => [uniqueIndex('attendance_flags_unique').on(t.userId, t.date, t.scheduledAt), index('attendance_flags_user').on(t.userId, t.date)],
+  (t) => [index('attendance_log_user').on(t.userId, t.date), index('attendance_log_store').on(t.storeId, t.date)],
 )
 
 // ---- History for the manager report (trainee time, turnover) ----

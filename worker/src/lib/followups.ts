@@ -1,47 +1,9 @@
-// Late clock-in checks and automatic follow-ups (decided Dec 10, 2026; rules in shared/followups.ts).
-import { and, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm'
+// Automatic follow-ups (late clock-in flags are found in lib/attendance.ts) (decided Dec 10, 2026; rules in shared/followups.ts).
+import { and, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { audit, loadSettings, type DB } from './core'
-import { gradeSinceOf, lateFollowUpNote, lateTrigger, minutesLate, nextRoleCheckin, nextTraineeCheckin, raiseCheckDue, raiseCheckNote, raiseDeniedNote, raiseWaitNote, waitStreak, type RaiseDecision } from '../../../shared/followups'
-import { addDays, daysBetween, fmtDate, mondayOf, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
-
-/**
- * Flags late clock-ins on published shifts between two local dates. Any clock-in Crew has counts
- * (Touchpoint imports, plus older tablet punches). Each person, day and shift start is flagged once.
- */
-export async function checkLateClockIns(db: DB, storeId: number, from: string, to: string) {
-  const settings = await loadSettings(db)
-  const store = await db.query.stores.findFirst({ where: eq(schema.stores.id, storeId) })
-  if (!store) return 0
-  const weeks = await db
-    .select()
-    .from(schema.weeks)
-    .where(and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.status, 'published'), gte(schema.weeks.weekStart, mondayOf(from)), lte(schema.weeks.weekStart, to)))
-  const published = new Set(weeks.map((w) => w.weekStart))
-  const shifts = (await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, from), lte(schema.shifts.date, to)))).filter((s) => published.has(mondayOf(s.date)))
-  if (!shifts.length) return 0
-  const startMs = zonedToUtc(from, 0, store.timezone) - 3 * 3_600_000
-  const endMs = zonedToUtc(addDays(to, 1), 0, store.timezone) + 6 * 3_600_000
-  const ins = await db
-    .select()
-    .from(schema.punches)
-    .where(and(eq(schema.punches.type, 'clock_in'), isNull(schema.punches.deletedAt), inArray(schema.punches.userId, [...new Set(shifts.map((s) => s.userId))]), gte(schema.punches.at, startMs), lte(schema.punches.at, endMs)))
-  const grace = settings.followUps.lateGraceMinutes
-  const rows: (typeof schema.attendanceFlags.$inferInsert)[] = []
-  for (const s of shifts) {
-    // The clock-in for this shift: the first one from 2 hours before to 4 hours after the start.
-    const first = ins
-      .filter((p) => p.userId === s.userId && p.at >= s.startsAt - 2 * 3_600_000 && p.at <= s.startsAt + 4 * 3_600_000)
-      .sort((a, b) => a.at - b.at)[0]
-    if (!first) continue
-    const late = minutesLate(s.startsAt, first.at, grace)
-    if (late > 0) rows.push({ storeId, userId: s.userId, date: s.date, kind: 'late', scheduledAt: s.startsAt, clockInAt: first.at, minutesLate: late, createdAt: Date.now() })
-  }
-  // Re-checking replaces flags nobody has reviewed yet, so a corrected import corrects them too.
-  await db.delete(schema.attendanceFlags).where(and(eq(schema.attendanceFlags.storeId, storeId), eq(schema.attendanceFlags.status, 'open'), gte(schema.attendanceFlags.date, from), lte(schema.attendanceFlags.date, to)))
-  for (const r of rows) await db.insert(schema.attendanceFlags).values(r).onConflictDoNothing()
-  return rows.length
-}
+import { gradeSinceOf, lateFollowUpNote, lateTrigger, nextRoleCheckin, nextTraineeCheckin, raiseCheckDue, raiseCheckNote, raiseDeniedNote, raiseWaitNote, waitStreak, type RaiseDecision } from '../../../shared/followups'
+import { addDays, daysBetween, fmtDate, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
 
 /**
  * Creates any automatic follow-ups that are due to exist for the given stores:
@@ -76,7 +38,7 @@ export async function syncAutoFollowUps(db: DB, storeIds?: number[]) {
   const lates = await db
     .select({ userId: schema.attendanceFlags.userId, date: schema.attendanceFlags.date })
     .from(schema.attendanceFlags)
-    .where(and(inArray(schema.attendanceFlags.storeId, ids), gte(schema.attendanceFlags.date, earliest), ne(schema.attendanceFlags.status, 'disregarded')))
+    .where(and(inArray(schema.attendanceFlags.storeId, ids), gte(schema.attendanceFlags.date, earliest), ne(schema.attendanceFlags.status, 'disregarded'), eq(schema.attendanceFlags.kind, 'late')))
 
   const now = Date.now()
   const add: (typeof schema.followUps.$inferInsert)[] = []

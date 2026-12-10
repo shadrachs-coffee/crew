@@ -143,7 +143,7 @@ dashboardRoutes.get('/', async (c) => {
   const settings = await loadSettings(db)
   const today = todayIn(store.timezone)
   await syncAutoFollowUps(db, [storeId])
-  const [timeOff, people, followUps, raises, missed] = await Promise.all([
+  const [timeOff, people, followUps, raises, missed, attendance] = await Promise.all([
     db.select().from(schema.timeOff).where(and(eq(schema.timeOff.storeId, storeId), eq(schema.timeOff.status, 'pending'))).orderBy(asc(schema.timeOff.startDate)),
     db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true))),
     // A store manager's own raise check is for their regional manager.
@@ -154,7 +154,10 @@ dashboardRoutes.get('/', async (c) => {
       .orderBy(asc(schema.followUps.dueDate)),
     db.select().from(schema.raiseRequests).where(eq(schema.raiseRequests.storeId, storeId)).orderBy(desc(schema.raiseRequests.createdAt)).limit(10),
     missedPunches(db, store),
+    db.select({ userId: schema.attendanceFlags.userId, kind: schema.attendanceFlags.kind }).from(schema.attendanceFlags).where(and(eq(schema.attendanceFlags.storeId, storeId), eq(schema.attendanceFlags.status, 'open'))),
   ])
+  // Attendance flags waiting for review (a store manager's own are for the regional).
+  const attendanceOpen = attendance.filter((a) => !(user.access === 'manager' && a.userId === user.id))
   const names = new Map(people.map((p) => [p.id, displayName(p)]))
   const growth = people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, ...growthSchedule(p, settings, today) }))
   const todayShifts = await db
@@ -178,6 +181,8 @@ dashboardRoutes.get('/', async (c) => {
     // Only follow-ups due within the next week; the full list is under Team → Follow-ups.
     followUps: followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
     followUpsOpen: followUps.length,
+    attendanceOpen: attendanceOpen.length,
+    noShowsOpen: attendanceOpen.filter((a) => a.kind === 'no_show').length,
     raiseRequests: raises.map((r) => ({ ...r, name: names.get(r.userId) ?? '?' })),
     missed,
     onTheClock: [...lastPunch.values()]

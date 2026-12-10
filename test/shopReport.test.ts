@@ -6,7 +6,8 @@ const facts = (over: Partial<StoreFacts> = {}): StoreFacts => ({
   timeOffCount: 5,
   timeOffWaiting: 0,
   lateReviewDays: null,
-  lateWaiting: null,
+  lateReviewCount: 0,
+  lateWaiting: 0,
   alertAckDays: 0.5,
   alertCount: 4,
   availabilityAnswerDays: 1,
@@ -77,14 +78,14 @@ describe('storeChecks', () => {
     expect(s.behind).toBe(0)
     expect(s.watch).toBe(0)
     expect(s.onTrack).toBe(s.rated)
-    // Attendance review and sales aren't built: those checks have no data and a note.
-    for (const key of ['lateReview', 'lateWaiting', 'salesWow', 'splhWow', 'buildTime']) {
+    // No attendance flags yet, sales not built, build time never rated: no rating, with a note.
+    for (const key of ['lateReview', 'salesWow', 'splhWow', 'buildTime']) {
       const c = checks.find((x) => x.key === key)!
       expect(c.rating).toBe('none')
       expect(c.note).toBeTruthy()
     }
     expect(checks.find((x) => x.key === 'buildTime')!.info).toBe(true)
-    expect(s.rated).toBe(checks.length - 5)
+    expect(s.rated).toBe(checks.length - 4)
   })
 
   it('flags problems with the spec thresholds', () => {
@@ -143,6 +144,15 @@ describe('storeChecks', () => {
     expect(text).toContain('Paragould: new to Crew, not rated yet')
   })
 
+  it('rates attendance review once there are enough flags', () => {
+    const r = (f: Partial<StoreFacts>, k: string) => storeChecks(facts(f), T).find((c) => c.key === k)!
+    expect(r({ lateReviewDays: 1.5, lateReviewCount: 4 }, 'lateReview').rating).toBe('ok')
+    expect(r({ lateReviewDays: 5, lateReviewCount: 4 }, 'lateReview').rating).toBe('behind')
+    expect(r({ lateReviewDays: 5, lateReviewCount: 2 }, 'lateReview').note).toBe('Only 2 flags in 90 days; rated from 3.')
+    expect(r({ lateWaiting: 3 }, 'lateWaiting').rating).toBe('behind')
+    expect(r({ lateWaiting: null, timecards: false }, 'lateWaiting').note).toMatch(/No Touchpoint timecards/)
+  })
+
   it('timecard checks are No data without Touchpoint timecards', () => {
     const checks = storeChecks(facts({ timecards: false, missedClockOuts: 5 }), T)
     expect(checks.filter((c) => c.section === 'timecards').every((c) => c.rating === 'none')).toBe(true)
@@ -162,8 +172,8 @@ describe('needs attention and summary', () => {
 
   it('writes a plain-text summary', () => {
     const text = summaryText([good, bad], 'Nathan Maddox · Dec 10, 2026')
-    expect(text).toContain('Caraway Road (Ethan Moore): 19/19 on track')
-    expect(text).toContain('Conway: 17/19 on track, 1 behind, 1 to watch')
+    expect(text).toContain('Caraway Road (Ethan Moore): 20/20 on track')
+    expect(text).toContain('Conway: 18/20 on track, 1 behind, 1 to watch')
     expect(text).toContain('Behind:\n- Conway: schedules overdue — 1')
   })
 })

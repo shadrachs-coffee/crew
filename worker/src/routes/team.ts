@@ -470,9 +470,10 @@ followUpRoutes.get('/:id/summary', async (c) => {
       nextRaise: (await db.query.followUps.findFirst({ where: and(eq(schema.followUps.userId, p.id), eq(schema.followUps.kind, 'raise_check'), isNull(schema.followUps.doneAt)) }))?.dueDate ?? g.nextRaise,
     },
     attendance: {
-      late30: lates.filter((l) => l.date >= addDays(today, -30)).length,
-      late90: lates.length,
-      lates: lates.slice(0, 8).map((l) => ({ date: l.date, minutesLate: l.minutesLate, scheduled: fmtTimeIn(l.scheduledAt, tz), clockedIn: fmtTimeIn(l.clockInAt, tz), status: l.status })),
+      late30: lates.filter((l) => l.kind === 'late' && l.date >= addDays(today, -30)).length,
+      late90: lates.filter((l) => l.kind === 'late').length,
+      noShow90: lates.filter((l) => l.kind === 'no_show').length,
+      lates: lates.slice(0, 8).map((l) => ({ date: l.date, kind: l.kind, minutesLate: l.minutesLate, scheduled: fmtTimeIn(l.scheduledAt, tz), clockedIn: l.clockInAt == null ? null : fmtTimeIn(l.clockInAt, tz), status: l.status })),
     },
     hours: {
       // Last 4 weeks, through yesterday

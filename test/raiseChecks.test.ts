@@ -63,7 +63,7 @@ describe('raise checks: waiting', () => {
 describe('raise checks on the shop report', () => {
   const base = storeChecks(
     {
-      timeOffAnswerDays: 1, timeOffCount: 5, timeOffWaiting: 0, lateReviewDays: null, lateWaiting: null, alertAckDays: 1, alertCount: 3, availabilityAnswerDays: 1, availabilityCount: 3,
+      timeOffAnswerDays: 1, timeOffCount: 5, timeOffWaiting: 0, lateReviewDays: null, lateReviewCount: 0, lateWaiting: null, alertAckDays: 1, alertCount: 3, availabilityAnswerDays: 1, availabilityCount: 3,
       reviewsOverdue: 0, raiseChecksOverdue: 2, repeatedWaits: 1, followUpsOverdue: 0, weeksOverdue: 0, onTimePct: 100, onTimeWeeks: 6, avgDaysAhead: 10, nextDeadline: null, buildMinutesAvg: 40,
       outsideAvailability: 0, outsideHours: 0, over40: 0, missingCoreDays: 0, nextWeekMinutes: 0, typicalWeekMinutes: null, unusualNextWeek: null, weeks: [], timecards: false, missedClockOuts: 0,
       retroPunches: 0, punches30: 0, lastWeekWorked: null, lastWeekScheduled: null, lateClockIns4w: 0, sales: null, headcount: 12, avgTenureMonths: 12, trainees: 1, noAvailability: 0,

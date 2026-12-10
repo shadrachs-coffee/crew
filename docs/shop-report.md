@@ -1,6 +1,6 @@
 # Shop report (regional manager scorecard)
 
-**Status:** proposed by Dustin Laster, December 2026. **Built on `dustin-1210`** (Dec 10, 2026) as its own page (**Shop report** under My stores). Not built yet, so shown as "No data": everything that needs Touchpoint sales (sales columns, §6 trend and charts), late clock-in review times (needs the attendance review page) and the report card average. Robby still needs to confirm the scope.
+**Status:** proposed by Dustin Laster, December 2026. **Built on `dustin-1210`** (Dec 10, 2026) as its own page (**Shop report** under My stores). Not built yet, so shown as "No data": everything that needs Touchpoint sales (sales columns, §6 trend and charts) and the report card average. Attendance review times come from the Attendance page (built Dec 10, 2026). Robby still needs to confirm the scope.
 **Source:** the prototype's **Shop report** page (regional managers) in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 **Depends on:** `docs/store-calendar.md` (alerts), `docs/schedule-deadlines.md`, `docs/attendance.md`, and Touchpoint sales (`docs/touchpoint-import.md`) for the trend section. Each section should still work, showing "No data", when its source isn't built yet.
 
@@ -36,8 +36,8 @@ Response times need at least 3 items in 90 days to be rated.
 |---|---|---|---|
 | Time-off requests answered in (avg days, request → decision) | ≤ 2 | ≤ 4 | > 4 |
 | Time-off requests waiting 3+ days | 0 | 1 | 2+ |
-| Late clock-ins reviewed in (avg days) | ≤ 2 | ≤ 4 | > 4 |
-| Late clock-ins waiting 2+ days | 0 | ≤ 2 | 3+ |
+| Attendance flags (late or no clock-in) reviewed in (avg days) | ≤ 2 | ≤ 4 | > 4 |
+| Attendance flags waiting 2+ days | 0 | ≤ 2 | 3+ |
 | Regional updates acknowledged in (avg days) | ≤ 2 | ≤ 4 | > 4 |
 | Availability changes answered in (avg days) | ≤ 2 | ≤ 4 | > 4 |
 | Reviews overdue | 0 | 1 | 2+ |

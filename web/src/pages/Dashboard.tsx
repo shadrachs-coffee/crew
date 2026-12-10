@@ -20,6 +20,8 @@ interface Dash {
   followUps: FollowUp[]
   raiseRequests: RaiseRequest[]
   missed: MissedPunch[]
+  attendanceOpen: number
+  noShowsOpen: number
   onTheClock: { userId: number; name: string; state: 'in' | 'break'; since: number }[]
   todayShifts: (Shift & { name: string })[]
 }
@@ -52,9 +54,10 @@ export function DashboardPage() {
       <DeadlineBanner storeId={store.id} />
       <PayPeriodBanner storeId={store.id} />
       <StoreCalendarPanel storeId={store.id} />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-6">
         <Stat label="Time off requests" value={d.timeOff.length} attention={d.timeOff.length > 0} onClick={() => navigate('/time-off')} />
         <Stat label="Missed punches" value={d.missed.length} attention={d.missed.length > 0} onClick={() => navigate('/timesheets')} />
+        <Stat label="Attendance to review" value={d.attendanceOpen} sub={d.noShowsOpen ? `${d.noShowsOpen} no clock-in${d.noShowsOpen === 1 ? '' : 's'}` : 'Late clock-ins'} attention={d.attendanceOpen > 0} onClick={() => navigate('/attendance')} />
         <Stat label="Reviews due" value={d.reviewsDue.length} sub="Within 14 days" />
         <Stat label="Raise checks due" value={d.followUps.filter((f) => f.kind === 'raise_check').length} sub="Within 7 days" />
         <Stat label="Follow-ups due" value={followDue.length} />

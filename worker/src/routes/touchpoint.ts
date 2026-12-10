@@ -5,7 +5,8 @@ import { Hono } from 'hono'
 import { and, desc, eq, gte, inArray, lt } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { auditRow, body, displayName, fail, intParam, storeById, type AppEnv, type CurrentUser, type DB } from '../lib/core'
-import { checkLateClockIns, syncAutoFollowUps } from '../lib/followups'
+import { syncAutoFollowUps } from '../lib/followups'
+import { checkAttendance } from '../lib/attendance'
 import { parseCsv } from '../../../shared/csv'
 import { analyzeTimecards, importRangeProblem, normalizeName, type TimecardAnalysis } from '../../../shared/touchpoint'
 import { addDays, zonedToUtc } from '../../../shared/dates'
@@ -122,9 +123,9 @@ touchpointRoutes.post('/timecards/import', async (c) => {
   ]
   await db.batch(stmts as unknown as Parameters<typeof db.batch>[0])
 
-  const lates = await checkLateClockIns(db, store.id, a.from, a.to)
+  const attendance = await checkAttendance(db, store.id, a.from, a.to)
   const followUps = await syncAutoFollowUps(db, [store.id])
-  return c.json({ ok: true, importId: imp.id, punches: punches.length, flags: a.flags.length, lates, followUps })
+  return c.json({ ok: true, importId: imp.id, punches: punches.length, flags: a.flags.length, lates: attendance.late, noShows: attendance.noShow, followUps })
 })
 
 touchpointRoutes.get('/imports', async (c) => {

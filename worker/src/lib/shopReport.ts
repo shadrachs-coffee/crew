@@ -54,7 +54,8 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
     db.select().from(schema.touchpointFlags).where(and(inArray(schema.touchpointFlags.storeId, ids), gte(schema.touchpointFlags.date, addDays(today, -30)))),
     db.select({ storeId: schema.touchpointImports.storeId }).from(schema.touchpointImports).where(and(inArray(schema.touchpointImports.storeId, ids), gte(schema.touchpointImports.toDate, addDays(today, -30)))),
     db.select().from(schema.punches).where(and(inArray(schema.punches.storeId, ids), gte(schema.punches.at, lastWeekFrom - DAY), lte(schema.punches.at, lastWeekTo + DAY), isNull(schema.punches.deletedAt))),
-    db.select().from(schema.attendanceFlags).where(and(inArray(schema.attendanceFlags.storeId, ids), gte(schema.attendanceFlags.date, addDays(today, -28)))),
+    // Attendance flags found in the response window, plus any still open (for review times and waiting).
+    db.select().from(schema.attendanceFlags).where(and(inArray(schema.attendanceFlags.storeId, ids), or(gte(schema.attendanceFlags.createdAt, since), gte(schema.attendanceFlags.date, addDays(today, -28)), eq(schema.attendanceFlags.status, 'open')))),
     db.select({ storeId: schema.weeks.storeId, first: min(schema.weeks.weekStart) }).from(schema.weeks).where(inArray(schema.weeks.storeId, ids)).groupBy(schema.weeks.storeId),
     db.select({ storeId: schema.punches.storeId, n: count() }).from(schema.punches).where(and(inArray(schema.punches.storeId, ids), gte(schema.punches.at, now - 30 * DAY), isNull(schema.punches.deletedAt))).groupBy(schema.punches.storeId),
     db
@@ -167,12 +168,16 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
     }
     const lastWeekScheduled = weekMinutes(lastWeek)
 
+    // Attendance review (docs/attendance.md). The store manager's own flags are reviewed by the regional.
+    const myFlags2 = lates.filter((l) => l.storeId === store.id && l.userId !== manager?.id)
+    const reviewDays = myFlags2.filter((l) => l.createdAt >= since).map((l) => daysAgo(l.createdAt, l.decidedAt ?? now))
     const facts: StoreFacts = {
       timeOffAnswerDays,
       timeOffCount: timeOffAnswered.length,
       timeOffWaiting,
-      lateReviewDays: null, // attendance review page not built yet (docs/attendance.md)
-      lateWaiting: null,
+      lateReviewDays: avg(reviewDays),
+      lateReviewCount: reviewDays.length,
+      lateWaiting: timecards ? myFlags2.filter((l) => l.status === 'open' && now - l.createdAt >= t.lateWaitingDays * DAY).length : null,
       alertAckDays: avg(alertDays),
       alertCount: alertDays.length,
       availabilityAnswerDays: avg(availDays),
@@ -201,7 +206,7 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
       punches30: punchCounts.find((c) => c.storeId === store.id)?.n ?? 0,
       lastWeekWorked: timecards ? lastWeekWorked : null,
       lastWeekScheduled: timecards ? lastWeekScheduled : null,
-      lateClockIns4w: lates.filter((l) => l.storeId === store.id && l.status !== 'disregarded').length,
+      lateClockIns4w: myFlags2.filter((l) => l.kind === 'late' && l.date >= addDays(today, -28) && l.status !== 'disregarded').length,
       sales: null, // Touchpoint sales import not built yet
       headcount: team.length,
       avgTenureMonths: avg(team.filter((u) => u.hireDate).map((u) => daysBetween(u.hireDate!, today) / 30.44)),

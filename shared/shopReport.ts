@@ -120,8 +120,9 @@ export interface StoreFacts {
   timeOffAnswerDays: number | null
   timeOffCount: number // requests behind the average
   timeOffWaiting: number
-  lateReviewDays: number | null // null until the attendance review page exists
-  lateWaiting: number | null
+  lateReviewDays: number | null // attendance flags: found → logged or disregarded (still waiting counts up to now)
+  lateReviewCount: number
+  lateWaiting: number | null // null when the store has no Touchpoint timecards
   alertAckDays: number | null
   alertCount: number
   availabilityAnswerDays: number | null
@@ -206,8 +207,8 @@ export function storeChecks(f: StoreFacts, t: ShopReportSettings): Check[] {
     // Manager tasks
     { key: 'timeOffAnswer', section: 'tasks', label: 'Time-off requests answered in (avg)', value: days(f.timeOffAnswerDays), rating: rateMax(enough(f.timeOffAnswerDays, f.timeOffCount), t.timeOffAnswerDays), attention: `time-off requests take ${days(f.timeOffAnswerDays)} to answer`, link: '/time-off', note: few(f.timeOffCount, 'request') },
     { key: 'timeOffWaiting', section: 'tasks', label: `Time-off requests waiting ${t.timeOffWaitingDays}+ days`, value: String(f.timeOffWaiting), rating: rateMax(f.timeOffWaiting, t.timeOffWaiting), attention: `time-off requests waiting ${t.timeOffWaitingDays}+ days — ${f.timeOffWaiting}`, link: '/time-off' },
-    { key: 'lateReview', section: 'tasks', label: 'Late clock-ins reviewed in (avg)', value: days(f.lateReviewDays), rating: rateMax(f.lateReviewDays, t.lateReviewDays), attention: `late clock-ins take ${days(f.lateReviewDays)} to review`, link: '/dashboard', note: f.lateReviewDays == null ? 'Needs the attendance review page (not built yet).' : undefined },
-    { key: 'lateWaiting', section: 'tasks', label: `Late clock-ins waiting ${t.lateWaitingDays}+ days`, value: f.lateWaiting == null ? '—' : String(f.lateWaiting), rating: rateMax(f.lateWaiting, t.lateWaiting), attention: `late clock-ins waiting ${t.lateWaitingDays}+ days — ${f.lateWaiting}`, link: '/dashboard', note: f.lateWaiting == null ? 'Needs the attendance review page (not built yet).' : undefined },
+    { key: 'lateReview', section: 'tasks', label: 'Attendance flags reviewed in (avg)', value: days(f.lateReviewDays), rating: rateMax(enough(f.lateReviewDays, f.lateReviewCount), t.lateReviewDays), attention: `attendance flags take ${days(f.lateReviewDays)} to review`, link: '/attendance', note: f.timecards ? few(f.lateReviewCount, 'flag') : noTimecards },
+    { key: 'lateWaiting', section: 'tasks', label: `Attendance flags waiting ${t.lateWaitingDays}+ days`, value: f.lateWaiting == null ? '—' : String(f.lateWaiting), rating: rateMax(f.lateWaiting, t.lateWaiting), attention: `attendance flags waiting ${t.lateWaitingDays}+ days — ${f.lateWaiting}`, link: '/attendance', note: f.lateWaiting == null ? noTimecards : undefined },
     { key: 'alertAck', section: 'tasks', label: 'Regional updates acknowledged in (avg)', value: days(f.alertAckDays), rating: rateMax(enough(f.alertAckDays, f.alertCount), t.alertAckDays), attention: `regional updates take ${days(f.alertAckDays)} to acknowledge`, link: '/dashboard', note: few(f.alertCount, 'update') },
     { key: 'availabilityAnswer', section: 'tasks', label: 'Availability changes answered in (avg)', value: days(f.availabilityAnswerDays), rating: rateMax(enough(f.availabilityAnswerDays, f.availabilityCount), t.availabilityAnswerDays), attention: `availability changes take ${days(f.availabilityAnswerDays)} to answer`, link: '/dashboard', note: few(f.availabilityCount, 'change') },
     { key: 'reviewsOverdue', section: 'tasks', label: 'Reviews overdue', value: String(f.reviewsOverdue), rating: rateMax(f.reviewsOverdue, t.reviewsOverdue), attention: `reviews overdue — ${f.reviewsOverdue}`, link: '/team' },

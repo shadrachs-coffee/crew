@@ -17,6 +17,7 @@ import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
 import { ManagerReportPage } from './pages/ManagerReport'
 import { ShopReportPage } from './pages/ShopReport'
+import { AttendancePage } from './pages/Attendance'
 import { MyAvailabilityPage } from './pages/Availability'
 import { TouchpointPage } from './pages/Touchpoint'
 import { StoreCalendarPage } from './pages/Calendar'
@@ -108,6 +109,7 @@ function Authed() {
           {ctx.isManager && (
             <>
               <Route path="/dashboard" component={DashboardPage} />
+              <Route path="/attendance" component={AttendancePage} />
               <Route path="/schedule" component={SchedulePage} />
               <Route path="/calendar" component={StoreCalendarPage} />
               <Route path="/touchpoint" component={TouchpointPage} />
@@ -149,7 +151,7 @@ interface NavItem {
 function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
   const { me, isManager, isOverseer, store } = useApp()
   const raises = useApi<{ status: string; canDecide?: boolean }[]>(isOverseer ? '/raises?status=' : null)
-  const dash = useApi<{ timeOff: unknown[]; missed: unknown[] }>(isManager && store ? `/dashboard?storeId=${store.id}` : null)
+  const dash = useApi<{ timeOff: unknown[]; missed: unknown[]; attendanceOpen?: number }>(isManager && store ? `/dashboard?storeId=${store.id}` : null)
   const sections: { title?: string; items: NavItem[] }[] = []
   if (isOverseer) {
     sections.push({
@@ -171,6 +173,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/schedule', label: 'Schedule', icon: 'calendar', mobile: true },
         { href: '/time-off', label: 'Time off', icon: 'plane', count: dash.data?.timeOff.length, mobile: true },
         { href: '/timesheets', label: 'Timesheets', icon: 'clock', count: dash.data?.missed.length, mobile: true },
+        { href: '/attendance', label: 'Attendance', icon: 'alert', count: dash.data?.attendanceOpen },
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
         { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
         ...(isOverseer ? [{ href: '/touchpoint', label: 'Touchpoint import', icon: 'upload' }] : []),

@@ -129,7 +129,7 @@ function addDaysLocal(d: string, n: number) {
 interface Summary {
   followUp: FollowUp & { label: string; outcome: string | null }
   person: { id: number; name: string; role: Role | null; hireDate: string | null; daysEmployed: number | null; lastRaiseDate: string | null; nextReview: string | null; nextRaise: string | null }
-  attendance: { late30: number; late90: number; lates: { date: string; minutesLate: number; scheduled: string; clockedIn: string; status: string }[] }
+  attendance: { late30: number; late90: number; noShow90: number; lates: { date: string; kind: 'late' | 'no_show'; minutesLate: number; scheduled: string; clockedIn: string | null; status: string }[] }
   hours: { scheduledMinutes: number; workedMinutes: number; shiftsScheduled: number; shiftsWorked: number; missingClockOuts: number; upcomingShifts: number }
   timecardFlags: { date: string; kind: 'missed_out' | 'retro' | 'edit'; text: string }[]
   preferences: { favorites: string[]; avoid: string[]; time: 'am' | 'pm' | 'any' } | null
@@ -206,15 +206,17 @@ export function FollowUpModal({ id, onClose }: { id: number; onClose: () => void
           </section>
 
           <section>
-            <Eyebrow className="mb-2">Late clock-ins</Eyebrow>
+            <Eyebrow className="mb-2">Attendance</Eyebrow>
             <p className={s.attendance.late30 > 3 ? 'font-medium text-accent' : ''}>
               {s.attendance.late30} in the last 30 days · {s.attendance.late90} in the last 90 days
+              {s.attendance.noShow90 > 0 && ` · ${s.attendance.noShow90} no clock-in${s.attendance.noShow90 === 1 ? '' : 's'} in 90 days`}
             </p>
             {s.attendance.lates.length > 0 && (
               <ul className="mt-2 flex flex-col gap-1 text-ink-muted">
                 {s.attendance.lates.map((l) => (
                   <li key={l.date + l.scheduled}>
-                    {fmtDate(l.date, true)}: scheduled {l.scheduled}, clocked in {l.clockedIn} ({l.minutesLate} min late)
+                    {l.kind === 'no_show' ? `${fmtDate(l.date, true)}: scheduled ${l.scheduled}, no clock-in` : `${fmtDate(l.date, true)}: scheduled ${l.scheduled}, clocked in ${l.clockedIn} (${l.minutesLate} min late)`}
+                    {l.status === 'logged' ? ' · logged' : ''}
                   </li>
                 ))}
               </ul>

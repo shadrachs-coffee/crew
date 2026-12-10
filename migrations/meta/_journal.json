@@ -78,6 +78,13 @@
       "when": 1796940297401,
       "tag": "0010_raise_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796941205079,
+      "tag": "0011_attendance",
+      "breakpoints": true
     }
   ]
 }

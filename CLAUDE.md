@@ -89,6 +89,7 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Touchpoint stays the time clock in the shops. Store hours reach Crew through the **Touchpoint Timecard Audit Log import** (`docs/touchpoint-import.md`), and that import feeds timesheets, attendance and payroll for store staff.
 - Crew's own clock-in is for HQ staff and for managers' admin time only. Both use the self clock-in on their own device (the pattern already built for HQ).
 - A manager's in-shop (Touchpoint) and admin (Crew) time must not overlap. Flag any overlap for review.
+- **Attendance** *(decided by Dustin, Dec 10, 2026; `docs/attendance.md`)*: after each Touchpoint timecard import, published shifts are checked for **late** clock-ins (more than 5 minutes) and **no clock-ins** (only on days with timecards; never closed days or approved time off). Store managers review them on the **Attendance** page: **Log** to the employee's attendance record (kept for good, shown 90 days, plus manual notes) or **Disregard** with a reason and explanation; Undo is allowed. No texts. Crew don't see attendance in v1. A store manager's own flags go to their regional.
 - **The store tablet kiosk below is already built but is not the store time clock.** Don't build more on it. Robby decides whether to remove it or keep it for something else.
 
 The original tablet design, kept for reference:

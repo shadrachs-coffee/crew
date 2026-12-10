@@ -23,7 +23,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['schedule_notices', 'role_changes', 'store_managers', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['schedule_notices', 'role_changes', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -212,14 +212,67 @@ for (const sh of [...shifts].sort((a, b) => b.date.localeCompare(a.date))) {
   const left = lateLeft.get(sh.userId) ?? 0
   if (left > 0 && sh.date < today && sh.date >= addDays(today, -30)) (lateShiftIds.add(sh.id), lateLeft.set(sh.userId, left - 1))
 }
+// Attendance (docs/attendance.md): at every store, one no clock-in waiting for review, one late clock-in the
+// manager logged to the record and one disregarded (a shift swap).
+const DAY_MS = 86_400_000
+const NO_SHOW = new Set<number>()
+const REVIEWED = new Map<number, 'logged' | 'disregarded'>()
+for (const s of stores) {
+  const team = storeTeams.get(s.id)!
+  const past = shifts.filter((x) => x.storeId === s.id && x.date <= addDays(today, -3) && x.date >= addDays(today, -16) && x.userId !== team[0].id && !lateShiftIds.has(x.id) && !LATE_PEOPLE.has(x.userId))
+  const used = new Set<number>()
+  const pick = (i: number) => {
+    for (let k = 0; k < past.length; k++) {
+      const x = past[(s.id * 7 + i * 13 + k) % past.length]
+      if (!used.has(x.userId)) return used.add(x.userId), x
+    }
+    return null
+  }
+  const ns = pick(0)
+  if (ns) NO_SHOW.add(ns.id)
+  const lg = pick(1)
+  if (lg) REVIEWED.set(lg.id, 'logged')
+  const dg = pick(2)
+  if (dg) REVIEWED.set(dg.id, 'disregarded')
+}
+let flagId = 1
+// Each store's last Touchpoint timecard import (by the regional), through yesterday; its timecard problems below.
+const regionalId = people.find((p) => p.first === 'Nathan' && p.access === 'regional')!.id
+for (const s of stores)
+  insert('touchpoint_imports', { id: s.id, store_id: s.id, user_id: regionalId, kind: 'timecards', from_date: addDays(today, -7), to_date: addDays(today, -1), shifts: 60, unmatched: 0, created_at: zonedToUtc(today, 8 * 60, TZ) - DAY_MS })
+const tcName = (userId: number) => {
+  const p = people.find((x) => x.id === userId)!
+  return `${p.first} ${p.last}`
+}
 for (const sh of shifts) {
   if (sh.date > today) continue
   const startsAt = zonedToUtc(sh.date, sh.start, TZ)
   const endsAt = zonedToUtc(sh.date, sh.end, TZ)
   if (startsAt > now) continue
-  const inAt = startsAt + (lateShiftIds.has(sh.id) ? 8 + (sh.id % 4) * 4 : jitter(sh.id)) * 60_000
-  if (lateShiftIds.has(sh.id))
-    insert('attendance_flags', { store_id: sh.storeId, user_id: sh.userId, date: sh.date, kind: 'late', scheduled_at: startsAt, clock_in_at: inAt, minutes_late: Math.round((inAt - startsAt) / 60_000), status: 'open', created_at: now })
+  // Flags are found when the Touchpoint import runs, the day after.
+  const foundAt = Math.min(now - 3_600_000, zonedToUtc(addDays(sh.date, 1), 9 * 60, TZ))
+  if (NO_SHOW.has(sh.id)) {
+    insert('attendance_flags', { id: flagId++, store_id: sh.storeId, user_id: sh.userId, shift_id: sh.id, date: sh.date, kind: 'no_show', scheduled_at: startsAt, clock_in_at: null, minutes_late: 0, status: 'open', created_at: foundAt })
+    continue // never clocked in
+  }
+  const lateNow = lateShiftIds.has(sh.id) || REVIEWED.has(sh.id)
+  const inAt = startsAt + (lateNow ? 8 + (sh.id % 4) * 4 : jitter(sh.id)) * 60_000
+  if (lateNow) {
+    const review = REVIEWED.get(sh.id)
+    const id = flagId++
+    const mgr = storeTeams.get(sh.storeId)![0].id
+    const decided = review ? foundAt + DAY_MS : null
+    const minutes = Math.round((inAt - startsAt) / 60_000)
+    insert('attendance_flags', {
+      id, store_id: sh.storeId, user_id: sh.userId, shift_id: sh.id, date: sh.date, kind: 'late', scheduled_at: startsAt, clock_in_at: inAt, minutes_late: minutes,
+      status: review ?? 'open',
+      disregard_reason: review === 'disregarded' ? 'swap' : null,
+      disregard_note: review === 'disregarded' ? 'Swapped to the later shift with a teammate; I approved it by text.' : null,
+      decided_by: review ? mgr : null, decided_at: decided, created_at: foundAt,
+    })
+    if (review === 'logged')
+      insert('attendance_log', { user_id: sh.userId, store_id: sh.storeId, date: sh.date, kind: 'late', text: `Clocked in ${minutes} min late on ${fmtDate(sh.date, true)} (scheduled ${fmtMinutesOfDay(sh.start)}, clocked in ${fmtMinutesOfDay(sh.start + minutes)}).`, comment: 'Talked with them about leaving earlier.', flag_id: id, created_by: mgr, created_at: decided })
+  }
   const pun = (type: string, at: number, extra: Record<string, unknown> = {}) =>
     insert('punches', { user_id: sh.userId, store_id: sh.storeId, type, at, break_paid: null, source: 'touchpoint', external_id: `seed-${sh.id}`, device_id: null, deleted_at: null, created_at: at, ...extra })
   pun('clock_in', inAt)
@@ -234,6 +287,10 @@ for (const sh of shifts) {
   // A late store also left one open at the end of the pay period.
   const firstOnDay = sh.userId === shifts.find((x) => x.storeId === sh.storeId && x.date === sh.date)?.userId
   const forgot = firstOnDay && (sh.date === forgotDate || (LATE_STORES[1] === sh.storeId && sh.date === addDays(payPeriod.end, -1)))
+  if (forgot && sh.date === forgotDate)
+    insert('touchpoint_flags', { store_id: sh.storeId, import_id: sh.storeId, user_id: sh.userId, date: sh.date, kind: 'missed_out', text: `${tcName(sh.userId)} clocked in ${fmtDate(sh.date, true)} at ${fmtMinutesOfDay(sh.start)} and has no clock-out. Likely a missed clock-out; fix the time before payroll.` })
+  if (REVIEWED.get(sh.id) === 'disregarded')
+    insert('touchpoint_flags', { store_id: sh.storeId, import_id: sh.storeId, user_id: sh.userId, date: sh.date, kind: 'edit', text: `${tcName(sh.userId)}'s ${fmtDate(sh.date, true)} shift was edited on ${fmtDate(addDays(sh.date, 1), true)} to ${fmtMinutesOfDay(sh.start + 60)}–${fmtMinutesOfDay(sh.end)}.` })
   if (endsAt < now && !forgot) {
     const outAt = endsAt + jitter(sh.id + 3) * 60_000
     pun('clock_out', outAt)

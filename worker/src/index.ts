@@ -16,6 +16,7 @@ import { calendarRoutes } from './routes/calendar'
 import { promoRoutes } from './routes/promos'
 import { scheduleDeadlineJob } from './lib/deadlines'
 import { touchpointRoutes } from './routes/touchpoint'
+import { attendanceRoutes } from './routes/attendance'
 import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
 
@@ -64,6 +65,7 @@ app.route('/calendar', calendarRoutes)
 app.route('/promos', promoRoutes)
 app.route('/touchpoint', touchpointRoutes)
 app.route('/reports', reportRoutes)
+app.route('/attendance', attendanceRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {
