@@ -10,6 +10,7 @@ import { weatherTip } from '../../../shared/weather'
 import { useForecast, WeatherLine } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
 import { Link } from 'wouter'
+import type { DayHours } from '../../../shared/calendar'
 
 type MyShift = Shift & { storeName: string; with: string[] }
 
@@ -20,6 +21,7 @@ interface MySchedule {
   shifts: MyShift[]
   everyone: (Shift & { name: string; role: Role | null; mine: boolean })[]
   timeOff: TimeOffRequest[]
+  dayHours: Record<string, DayHours>
 }
 
 function segmentText(s: Shift) {
@@ -94,6 +96,13 @@ export function MySchedulePage() {
                     </div>
                     <span className="text-[12.5px] text-muted">{shifts.length ? `${shifts.length} working` : 'Nobody scheduled'}</span>
                   </div>
+                  {d.dayHours[day]?.closed && d.dayHours[day].kind !== 'sunday' ? (
+                      <div className="mt-1.5 text-[12.5px] font-medium text-accent">Store closed{d.dayHours[day].name ? ` · ${d.dayHours[day].name}` : ''}</div>
+                    ) : d.dayHours[day]?.kind === 'special' ? (
+                      <div className="mt-1.5 text-[12.5px]">
+                        <span className="font-medium">{d.dayHours[day].name}:</span> store open {fmtMinutesOfDay(d.dayHours[day].open!)}–{fmtMinutesOfDay(d.dayHours[day].close!)}
+                      </div>
+                    ) : null}
                   {shifts.length > 0 && (
                     <div className="mt-2 flex flex-col">
                       {shifts.map((s) => (
@@ -147,6 +156,13 @@ export function MySchedulePage() {
                     !shifts.length && <span className="text-[12.5px] text-faint">Off</span>
                   )}
                 </div>
+                {d.dayHours[day]?.closed && d.dayHours[day].kind !== 'sunday' ? (
+                  <div className="mt-1.5 text-[12.5px] font-medium text-accent">Store closed{d.dayHours[day].name ? ` · ${d.dayHours[day].name}` : ''}</div>
+                ) : d.dayHours[day]?.kind === 'special' ? (
+                  <div className="mt-1.5 text-[12.5px]">
+                    <span className="font-medium">{d.dayHours[day].name}:</span> store open {fmtMinutesOfDay(d.dayHours[day].open!)}–{fmtMinutesOfDay(d.dayHours[day].close!)}
+                  </div>
+                ) : null}
                 {shifts.map((s) => (
                   <div key={s.id} className="mt-2.5 flex flex-col gap-1.5">
                     <div className="flex items-baseline justify-between gap-2">

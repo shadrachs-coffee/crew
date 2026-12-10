@@ -6,6 +6,7 @@ import { api, useAction, useApi, type FollowUp, type MissedPunch, type RaiseRequ
 import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar, Stat, toast } from '../ui/kit'
 import { PayPeriodBanner } from './Payroll'
 import { AvailabilityRequestsPanel } from './Availability'
+import { StoreCalendarPanel } from './Calendar'
 
 interface Dash {
   store: Store
@@ -44,6 +45,7 @@ export function DashboardPage() {
       <PageHeader title={store.name} subtitle={fmtDateLong(d.today)} actions={<Button variant="primary" icon="calendar" onClick={() => navigate('/schedule')}>Open schedule</Button>} />
 
       <PayPeriodBanner storeId={store.id} />
+      <StoreCalendarPanel storeId={store.id} />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Time off requests" value={d.timeOff.length} attention={d.timeOff.length > 0} onClick={() => navigate('/time-off')} />
         <Stat label="Missed punches" value={d.missed.length} attention={d.missed.length > 0} onClick={() => navigate('/timesheets')} />

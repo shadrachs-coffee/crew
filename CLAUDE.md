@@ -110,7 +110,8 @@ The original tablet design, kept for reference:
 - Daily coverage count per position; flag positions with nobody on them.
 - Weekly hours per person; warn over 40 hours.
 - Hard rules: no overlapping shifts, no shifts on approved time off, 12-hour max per shift.
-- Shifts may start before opening and end after closing (prep and cleanup). Exact limits TBD.
+- Shifts may start up to 60 min before opening and end up to 60 min after closing (prep and cleanup); further is a warning. No shifts on closed days.
+- **Store calendar** (`docs/store-calendar.md`): Regional Managers and Admins set regular hours per weekday, holidays and special hours for their stores; store managers get alerts (Got it) and a text for closures and special hours.
 
 - **Availability** (Me → Availability): each person's weekly Mon–Sat availability (a day can be split into up to 3 blocks, e.g. 5:30a–10a and 1p–10p for students), max hours per day, and hours wanted per week. Set once directly; later changes are requests the store manager approves or denies (deny needs a note). Scheduling outside availability is a soft warning, not a block.
 - **Position & shift preferences:** Favorite / Fine / Rather not per position, plus mornings / evenings / no preference. Employees or managers change them any time; shown on the schedule and team list. Not guarantees.
@@ -207,7 +208,7 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 6. **Regional assignments** for each store. For now Nathan Maddox oversees all of them.
 7. **Admin approval:** do Regional Managers' wage/role changes need Admin approval?
 8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?
-9. **Shift limits around opening hours:** how early before opening and how late after closing.
+9. ~~**Shift limits around opening hours.**~~ Decided Dec 10, 2026: 60 minutes each side, beyond that a warning (`docs/store-calendar.md`).
 10. **When I Work export:** what can be exported and in what format.
 11. **Touchpoint export:** need a real sample file.
 12. **Report card weights and review/raise timing:** placeholders above.

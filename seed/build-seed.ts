@@ -6,7 +6,7 @@
 // Re-running replaces everything in the database.
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { addDays, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
+import { addDays, fmtMinutesOfDay, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
 import { DEFAULT_SETTINGS, type Position, type Role } from '../shared/constants'
 import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 
@@ -22,7 +22,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -40,6 +40,10 @@ const HQ_ID = stores.length + 1
 insert('stores', { id: HQ_ID, name: 'Headquarters', address: 'Jonesboro, AR', phone: null, timezone: TZ, weekday_open: 0, weekday_close: 1440, saturday_open: 0, saturday_close: 1440, active: 1, kind: 'hq' })
 for (const s of stores)
   insert('stores', { id: s.id, name: s.name, address: s.address, phone: s.phone, timezone: TZ, weekday_open: s.weekdayOpen, weekday_close: s.weekdayClose, saturday_open: s.saturdayOpen, saturday_close: s.saturdayClose, active: 1 })
+// Regular hours per weekday (0 = Monday … 5 = Saturday).
+for (const s of stores)
+  for (let d = 0; d < 6; d++)
+    insert('store_hours', { store_id: s.id, weekday: d, is_open: 1, open_min: d === 5 ? s.saturdayOpen : s.weekdayOpen, close_min: d === 5 ? s.saturdayClose : s.weekdayClose })
 
 // ---- People ----
 const now = Date.now()
@@ -301,6 +305,38 @@ for (const s of stores) {
     insert('time_off', { id: toId++, user_id: u.id, store_id: HQ_ID, start_date: start, end_date: end, type, note, status: 'approved', created_by: u.id, created_at: now - 5 * 86_400_000, decided_by: u.id, decided_at: now - 5 * 86_400_000, decision_note: 'Headquarters: recorded by employee' })
   offRow(robby, thisWeek, thisWeek, 'paid', 'Dentist')
   offRow(nathan, addDays(today, 1), addDays(today, 2), 'paid', 'Family trip')
+}
+
+// ---- Store calendar: Christmas Eve special hours, Christmas Day and New Year's Day closed ----
+{
+  const nathan = people.find((p) => p.first === 'Nathan')!
+  const year = today <= `${today.slice(0, 4)}-12-25` ? Number(today.slice(0, 4)) : Number(today.slice(0, 4)) + 1
+  const holidays = [
+    { id: 1, name: 'Christmas Eve', type: 'special', start: `${year}-12-24`, open: 330, close: 840, note: 'Close at 2p. Last drinks at 1:45p.', daysAgo: 3 },
+    { id: 2, name: 'Christmas Day', type: 'closed', start: `${year}-12-25`, open: null, close: null, note: null, daysAgo: 3 },
+    { id: 3, name: "New Year's Day", type: 'closed', start: `${year + 1}-01-01`, open: null, close: null, note: null, daysAgo: 1 },
+  ] as const
+  const fmtShort = (m: number) => fmtMinutesOfDay(m, true)
+  const dow = (d: string) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][weekdayIndex(d)]
+  const monthDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  let alertId = 1
+  for (const h of holidays) {
+    const at = now - h.daysAgo * 86_400_000
+    insert('store_exceptions', { id: h.id, name: h.name, type: h.type, start_date: h.start, end_date: h.start, open_min: h.open, close_min: h.close, note: h.note, created_by: nathan.id, created_at: at, deleted_by: null, deleted_at: null })
+    const what = h.type === 'closed' ? 'store closed all day' : `special hours ${fmtShort(h.open!)}–${fmtShort(h.close!)}`
+    const text = `${h.name} (${dow(h.start)}, ${monthDay(h.start)}): ${what}.${h.note ? ` ${h.note}` : ''}`
+    for (const st of stores) {
+      insert('store_exception_stores', { exception_id: h.id, store_id: st.id })
+      // Christmas alerts were acknowledged at odd-numbered stores; New Year's is new everywhere.
+      const acked = h.id !== 3 && st.id % 2 === 1
+      const manager = storeTeams.get(st.id)![0]
+      insert('store_alerts', { id: alertId++, store_id: st.id, kind: h.type, text, related_date: h.start, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
+    }
+  }
+  // A shift already built on Christmas Eve that runs past the special hours, so the "fix before publishing" flag has something to show.
+  const crew1 = storeTeams.get(1)![4]
+  const eve = `${year}-12-24`
+  if (eve >= today) insert('shifts', { id: 900_001, store_id: 1, user_id: crew1.id, date: eve, starts_at: zonedToUtc(eve, 15 * 60, TZ), ends_at: zonedToUtc(eve, 21 * 60, TZ), segments: JSON.stringify([{ position: 'window', minutes: 360 }]), note: null, created_at: now })
 }
 
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')

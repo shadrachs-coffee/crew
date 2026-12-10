@@ -1,6 +1,7 @@
 // Pure business rules shared by the API (enforcement) and the UI (previews). Tested in test/.
+import type { DayHours } from './calendar'
 import { POSITIONS, type Access, type PunchType, type Role, type Settings } from './constants'
-import { addDays, daysBetween, isSunday, isValidDate, mondayOf, weekdayIndex } from './dates'
+import { addDays, daysBetween, isSunday, isValidDate, mondayOf } from './dates'
 
 // ---------------------------------------------------------------------------
 // Permissions
@@ -109,17 +110,6 @@ export interface TimeOffRange {
   endDate: string
 }
 
-export interface StoreHours {
-  weekdayOpen: number
-  weekdayClose: number
-  saturdayOpen: number
-  saturdayClose: number
-}
-
-export function storeHoursFor(date: string, h: StoreHours): { open: number; close: number } {
-  return weekdayIndex(date) === 5 ? { open: h.saturdayOpen, close: h.saturdayClose } : { open: h.weekdayOpen, close: h.weekdayClose }
-}
-
 /** Last day that may be scheduled: the Saturday of week N (current week = week 1). */
 export function lastSchedulableDate(today: string, weeksAhead: number): string {
   return addDays(mondayOf(today), weeksAhead * 7 - 2)
@@ -132,7 +122,7 @@ export function validateShift(args: {
   ignoreShiftId?: number
   otherShifts: ExistingShift[] // the same person's shifts, any store
   approvedTimeOff: TimeOffRange[]
-  hours: StoreHours
+  day: DayHours // the store's hours that date (shared/calendar dayHours)
   today: string
   settings: Settings
 }): string[] {
@@ -160,12 +150,9 @@ export function validateShift(args: {
   if (shift.segments.length > 0 && length > 0 && segTotal !== length)
     errors.push('Position times must add up to the whole shift.')
 
-  const { open, close } = storeHoursFor(shift.date, args.hours)
-  const { minutesBeforeOpen, minutesAfterClose } = settings.scheduling
-  if (minutesBeforeOpen != null && shift.startMin < open - minutesBeforeOpen)
-    errors.push(`Shifts can start at most ${minutesBeforeOpen} minutes before opening.`)
-  if (minutesAfterClose != null && shift.endMin > close + minutesAfterClose)
-    errors.push(`Shifts can end at most ${minutesAfterClose} minutes after closing.`)
+  // Closed days are a hard rule. Going too far outside store hours is only a warning (storeHoursWarning).
+  if (args.day.closed && args.day.kind !== 'sunday')
+    errors.push(args.day.name ? `The store is closed that day (${args.day.name}).` : 'The store is closed that day.')
 
   for (const o of args.otherShifts) {
     if (o.id === args.ignoreShiftId || o.userId !== shift.userId) continue

@@ -10,6 +10,8 @@ import { useForecast, WeatherCompact } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
 import { availabilityWarnings, dayFor, dayText, DAY_NAMES, POSITION_PREF_LABEL, preferenceSummary } from '../../../shared/availability'
 import { weekdayIndex } from '../../../shared/dates'
+import { dayHoursShort, dayHoursText, storeHoursWarning } from '../../../shared/calendar'
+import { Link } from 'wouter'
 
 export function SchedulePage() {
   const { store } = useApp()
@@ -96,6 +98,19 @@ export function SchedulePage() {
           ))}
         </div>
       ) : null}
+      {d.unreadAlerts > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border border-line bg-surface p-3 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
+          <span>
+            <span className="font-medium">
+              {d.unreadAlerts} new update{d.unreadAlerts === 1 ? '' : 's'} from your regional manager.
+            </span>{' '}
+            <span className="text-muted">Store hours, holidays or promo days changed.</span>
+          </span>
+          <Link href="/dashboard" className="font-medium text-accent hover:underline">
+            Review on Dashboard
+          </Link>
+        </div>
+      )}
       {!d.editable && <div className="mb-4 text-[12.5px] text-muted">This week can’t be edited (it’s in the past or more than 13 weeks out).</div>}
 
       <div className="mb-3">
@@ -111,6 +126,15 @@ export function SchedulePage() {
                 <th key={day} className={cx('px-2 py-2.5 align-bottom', day === d.today && 'bg-sunken/60')}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{dowLabel(day)}</div>
                   <div className={cx('text-[14.5px] font-medium tabular-nums', day === d.today && 'text-accent')}>{fmtDate(day)}</div>
+                  {d.dayHours[day] && (
+                    <div
+                      className={cx('mt-0.5 max-w-[118px] truncate text-[11.5px] font-normal tabular-nums', d.dayHours[day].closed ? 'font-medium text-accent' : d.dayHours[day].kind === 'special' ? 'text-ink' : 'text-faint')}
+                      title={dayHoursText(d.dayHours[day])}
+                    >
+                      {d.dayHours[day].closed && d.dayHours[day].name ? `Closed · ${d.dayHours[day].name}` : dayHoursShort(d.dayHours[day])}
+                      {d.dayHours[day].kind === 'special' && <span className="block truncate text-[11px] text-muted">{d.dayHours[day].name}</span>}
+                    </div>
+                  )}
                   {forecast.get(day) && <WeatherCompact day={forecast.get(day)!} className="mt-0.5" />}
                 </th>
               ))}
@@ -135,15 +159,17 @@ export function SchedulePage() {
                     const off = offOn(p.id, day)
                     const avail = d.availability[p.id]
                     const unavailable = !!avail && !dayFor(avail, day)?.on
+                    const closed = d.dayHours[day]?.closed
                     return (
-                      <td key={day} className={cx('min-w-[118px] px-1.5 py-1.5 align-top', day === d.today && 'bg-sunken/60')}>
+                      <td key={day} className={cx('min-w-[118px] px-1.5 py-1.5 align-top', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40')}>
                         <div className="flex flex-col gap-1">
                           {off && <Pill status={off.status === 'approved' ? 'inert' : 'pending'}>{off.status === 'approved' ? 'Time off' : 'Requested off'}</Pill>}
-                          {!off && unavailable && <span className="text-[11.5px] font-medium text-accent">Unavailable</span>}
+                          {!off && !closed && unavailable && <span className="text-[11.5px] font-medium text-accent">Unavailable</span>}
                           {shifts.map((s) => (
                             <ShiftChip key={s.id} shift={s} onClick={() => d.editable && setEditing({ shift: s })} />
                           ))}
-                          {d.editable && !(off?.status === 'approved') && (
+                          {closed && <span className="text-[11.5px] font-medium text-accent">Store closed</span>}
+                          {d.editable && !closed && !(off?.status === 'approved') && (
                             <button
                               type="button"
                               onClick={() => setEditing({ userId: p.id, date: day })}
@@ -259,8 +285,9 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   const s = init.shift
   const [userId, setUserId] = useState<number>(s?.userId ?? init.userId ?? data.people[0]?.id)
   const [date, setDate] = useState(s?.date ?? init.date ?? data.days[0])
-  const [start, setStart] = useState(toTimeInput(s?.startMin ?? data.store.weekdayOpen - 30))
-  const [end, setEnd] = useState(toTimeInput(s?.endMin ?? data.store.weekdayOpen + 7 * 60 + 30))
+  const initialOpen = data.dayHours[s?.date ?? init.date ?? data.days[0]]?.open ?? 6 * 60
+  const [start, setStart] = useState(toTimeInput(s?.startMin ?? initialOpen - 30))
+  const [end, setEnd] = useState(toTimeInput(s?.endMin ?? initialOpen + 7 * 60 + 30))
   const [segs, setSegs] = useState<{ position: Position; hours: string }[]>(
     s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: 'window', hours: '' }],
   )
@@ -283,13 +310,16 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
     return s ? api(`/schedule/shifts/${s.id}`, { method: 'PUT', body: payload }) : api('/schedule/shifts', { body: payload })
   })
   const remove = useAction(() => api(`/schedule/shifts/${s!.id}`, { method: 'DELETE' }))
-  const localError =
-    !(total > 0) ? 'End time must be after start time.' : total > data.maxShiftMinutes ? `Shifts can’t be longer than ${data.maxShiftMinutes / 60} hours.` : segments.some((x) => x.minutes <= 0) ? 'Each position needs some time.' : null
+  const localError = data.dayHours[date]?.closed
+    ? 'The store is closed that day.'
+    : !(total > 0) ? 'End time must be after start time.' : total > data.maxShiftMinutes ? `Shifts can’t be longer than ${data.maxShiftMinutes / 60} hours.` : segments.some((x) => x.minutes <= 0) ? 'Each position needs some time.' : null
   const off = data.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
   const person = data.people.find((p) => p.id === userId)
   const avail = data.availability[userId] ?? null
   const prefs = data.preferences[userId] ?? null
-  const warnings = total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []
+  const day = data.dayHours[date]
+  const hoursWarning = total > 0 && day ? storeHoursWarning(day, startMin, endMin, data.hoursLimits) : null
+  const warnings = [...(total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []), ...(hoursWarning ? [hoursWarning] : [])]
   const avoided = prefs ? segments.filter((x) => prefs.positions[x.position] === 'avoid').map((x) => POSITION_LABEL[x.position]) : []
   // Availability is a soft rule: warn once, then save on the second press.
   const [warned, setWarned] = useState('')
@@ -343,6 +373,12 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
           </Field>
         </div>
         {off && <Pill status={off.status === 'approved' ? 'warning' : 'pending'}>{off.status === 'approved' ? 'Has approved time off this day' : 'Has requested this day off'}</Pill>}
+        {day && (
+          <div className={cx('-mt-1 text-[12.5px]', day.closed ? 'font-medium text-accent' : 'text-muted')}>
+            {day.closed ? `The store is closed ${DAY_NAMES[weekdayIndex(date)] ?? 'that day'}${day.name ? ` (${day.name})` : ''}. Shifts can't be added.` : `Store hours ${dowLabel(date)}: ${dayHoursText(day)}`}
+            {day.note && <span className="block text-muted">{day.note}</span>}
+          </div>
+        )}
         {person && (
           <div className="-mt-1 flex flex-col gap-0.5 text-[12.5px] text-muted">
             <span>{avail ? `${person.firstName}'s ${DAY_NAMES[weekdayIndex(date)]} availability: ${dayText(dayFor(avail, date))}` : `${person.firstName} hasn't set availability yet.`}</span>

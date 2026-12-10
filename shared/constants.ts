@@ -60,7 +60,7 @@ export interface Settings {
     weeksAhead: number
     maxShiftMinutes: number
     weeklyOvertimeMinutes: number // Open question 4
-    minutesBeforeOpen: number | null // Open question 9 (null = no limit yet)
+    minutesBeforeOpen: number | null // Decided Dec 10, 2026: 60. Beyond this is a warning, not a block. Null = no limit
     minutesAfterClose: number | null
   }
   breaks: {
@@ -94,8 +94,8 @@ export const DEFAULT_SETTINGS: Settings = {
     weeksAhead: 13,
     maxShiftMinutes: 12 * 60,
     weeklyOvertimeMinutes: 40 * 60,
-    minutesBeforeOpen: null,
-    minutesAfterClose: null,
+    minutesBeforeOpen: 60,
+    minutesAfterClose: 60,
   },
   breaks: { defaultPaid: false },
   timeclock: { missedPunchAfterMinutes: 14 * 60 },

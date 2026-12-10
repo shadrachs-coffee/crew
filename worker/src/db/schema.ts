@@ -291,3 +291,72 @@ export const preferences = sqliteTable('preferences', {
   updatedAt: integer('updated_at').notNull(),
   updatedBy: integer('updated_by').references(() => users.id),
 })
+
+// ---- Store calendar: regular hours, holidays / special hours, regional alerts ----
+
+/** Regular customer hours per weekday (0 = Monday … 5 = Saturday). Replaces stores.weekday_* / saturday_*. */
+export const storeHours = sqliteTable(
+  'store_hours',
+  {
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    weekday: integer('weekday').notNull(),
+    isOpen: integer('is_open', { mode: 'boolean' }).notNull().default(true),
+    openMin: integer('open_min').notNull(),
+    closeMin: integer('close_min').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.weekday] })],
+)
+
+/** A holiday, day off or special-hours entry covering one or more stores. Removed entries keep deletedAt. */
+export const storeExceptions = sqliteTable(
+  'store_exceptions',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    type: text('type', { enum: ['closed', 'special'] }).notNull(),
+    startDate: text('start_date').notNull(),
+    endDate: text('end_date').notNull(),
+    openMin: integer('open_min'),
+    closeMin: integer('close_min'),
+    note: text('note'),
+    createdBy: integer('created_by').references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    deletedBy: integer('deleted_by').references(() => users.id),
+    deletedAt: integer('deleted_at'),
+  },
+  (t) => [index('store_exceptions_dates').on(t.endDate, t.startDate)],
+)
+
+export const storeExceptionStores = sqliteTable(
+  'store_exception_stores',
+  {
+    exceptionId: integer('exception_id')
+      .notNull()
+      .references(() => storeExceptions.id),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+  },
+  (t) => [primaryKey({ columns: [t.exceptionId, t.storeId] }), index('store_exception_stores_store').on(t.storeId)],
+)
+
+/** Messages from a regional manager to a store's managers: hours, closures, special hours, promos. */
+export const storeAlerts = sqliteTable(
+  'store_alerts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    kind: text('kind', { enum: ['hours', 'closed', 'special', 'promo', 'removed'] }).notNull(),
+    text: text('text').notNull(),
+    relatedDate: text('related_date'),
+    createdBy: integer('created_by').references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    acknowledgedBy: integer('acknowledged_by').references(() => users.id),
+    acknowledgedAt: integer('acknowledged_at'),
+  },
+  (t) => [index('store_alerts_store').on(t.storeId, t.acknowledgedAt)],
+)

@@ -1,6 +1,7 @@
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import type { Access, Position, PunchType, Role, Settings } from '../../../shared/constants'
 import type { Availability, Preferences } from '../../../shared/availability'
+import type { DayHours, HoursLimits } from '../../../shared/calendar'
 
 export class ApiError extends Error {
   constructor(
@@ -101,6 +102,9 @@ export interface SchedulePayload {
   availability: Record<number, (Availability & { setAt: string }) | null>
   preferences: Record<number, Preferences>
   pendingUserIds: number[]
+  dayHours: Record<string, DayHours>
+  hoursLimits: HoursLimits
+  unreadAlerts: number
 }
 
 export interface Person {

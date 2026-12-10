@@ -22,6 +22,7 @@ import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
 import { buildTimesheet, missedPunches } from './timeclock'
 import { hqStore } from './hq'
+import { calendarDays } from './calendar'
 
 // ---------------------------------------------------------------------------
 // Me & employee views
@@ -83,9 +84,12 @@ meRoutes.get('/schedule', async (c) => {
             .orderBy(asc(schema.shifts.startsAt))
         ).map((x) => ({ ...shiftOut(x.s, home.timezone), name: `${x.firstName} ${x.lastName.charAt(0)}.`, role: x.role, mine: x.s.userId === user.id }))
       : []
+  // Home store hours each day, so crew see closures and special hours.
+  const dayHours = home && home.kind === 'store' ? await calendarDays(db, home.id, days) : {}
   return c.json({
     week: ws,
     days,
+    dayHours,
     published: homePublished,
     everyone,
     shifts: visible.map((s) => {
@@ -262,11 +266,7 @@ adminRoutes.patch('/stores/:id', async (c) => {
   const b = await body<Partial<typeof s>>(c)
   const patch: Partial<typeof s> = {}
   for (const k of ['name', 'address', 'phone', 'timezone'] as const) if (typeof b[k] === 'string') patch[k] = (b[k] as string).trim()
-  for (const k of ['weekdayOpen', 'weekdayClose', 'saturdayOpen', 'saturdayClose'] as const) {
-    if (b[k] === undefined) continue
-    if (!Number.isInteger(b[k]) || (b[k] as number) < 0 || (b[k] as number) > 1440) fail(422, 'Hours must be valid times.')
-    patch[k] = b[k] as number
-  }
+  // Store hours are set on the store calendar (/calendar/hours), not here.
   await db.update(schema.stores).set(patch).where(eq(schema.stores.id, s.id))
   await audit(db, user, { action: 'update', entity: 'store', entityId: s.id, storeId: s.id, before: s, after: patch })
   return c.json({ ok: true })

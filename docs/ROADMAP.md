@@ -91,7 +91,7 @@ These are CLAUDE.md open questions that block launch, not features:
 - [ ] Break rules (AR, TN, MS)
 - [ ] Employees under 18 and their hour limits
 - [ ] Payroll provider and export format
-- [ ] Shift limits around opening hours (the prototype used 60 minutes; see store-calendar.md)
+- [x] Shift limits around opening hours: 60 minutes each side (decided Dec 10)
 - [ ] Position colors approved
 - [ ] Real Twilio texts switched on (`AUTH_MODE = "twilio"`), and admin phone numbers updated
 - [ ] Real team data imported from When I Work
@@ -108,3 +108,4 @@ These are CLAUDE.md open questions that block launch, not features:
 | Dec 9, 2026 | Auto-schedule never schedules outside someone's availability | Dustin | auto-schedule.md |
 | Dec 9, 2026 | Hand-built shifts outside availability stay a warning, not a block | Dustin | auto-schedule.md, CLAUDE.md feature 3 |
 | Dec 9, 2026 | Store crew and managers clock in on **Touchpoint** in the shop; HQ always uses **Crew's** clock-in; managers use Crew's clock-in for admin work outside the shop. The store tablet kiosk is not the store time clock | Dustin (confirm with Robby) | CLAUDE.md feature 2, attendance.md, touchpoint-import.md, manager-admin-time.md, shop-report.md |
+| Dec 10, 2026 | Store calendar: 60-min shift limits around store hours (warning past that); closures and special hours text store managers; holidays can be set for all stores at once; shifts on closed days are flagged, not removed | Dustin | store-calendar.md, CLAUDE.md feature 3 |

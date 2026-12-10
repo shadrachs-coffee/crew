@@ -16,6 +16,7 @@ import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
 import { MyAvailabilityPage } from './pages/Availability'
+import { StoreCalendarPage } from './pages/Calendar'
 
 // ---------------------------------------------------------------------------
 // Session + selected store
@@ -103,6 +104,7 @@ function Authed() {
             <>
               <Route path="/dashboard" component={DashboardPage} />
               <Route path="/schedule" component={SchedulePage} />
+              <Route path="/calendar" component={StoreCalendarPage} />
               <Route path="/time-off" component={TimeOffPage} />
               <Route path="/timesheets" component={TimesheetsPage} />
               <Route path="/team" component={TeamPage} />
@@ -162,6 +164,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/time-off', label: 'Time off', icon: 'plane', count: dash.data?.timeOff.length, mobile: true },
         { href: '/timesheets', label: 'Timesheets', icon: 'clock', count: dash.data?.missed.length, mobile: true },
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
+        { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
       ],
     })
   }
