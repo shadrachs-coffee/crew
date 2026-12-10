@@ -12,7 +12,14 @@
 
 ## 1. Status ratings
 
-Every check gets one of: **✓ On track / ! Watch / ✕ Behind / – No data**. "On track" for a store = how many of its rated checks are On track, e.g. "11/14".
+Every check gets one of: **✓ On track / ! Watch / ✕ Behind / – No data**. "On track" for a store = how many of its rated checks are On track, e.g. "11/14". A few checks are shown **for context** and never rated (build time).
+
+*Decided by Dustin Laster, Dec 10, 2026 (confirm with Robby):*
+- **Stores new to Crew** show **New** instead of ratings for their first 4 weeks (`newStoreWeeks`), counted from the store's first week in Crew. At launch every store is New for 4 weeks.
+- **Response times** are rated only once at least 3 items reached the manager in the last 90 days (`minItems`); below that the time shows with "Only N … in 90 days".
+- **Counts that depend on store size** are rated as rates: over 40 per 15 team members, punches added by hand as a % of all punches.
+- **Unusual weeks** (a holiday, closure, special hours or promo in Mon–Sat) are skipped on both sides of "hours vs a typical week".
+- The final numbers should be set from real data after 4–6 weeks live: On track ≈ the median store, Behind ≈ the worst fifth.
 
 ## 2. Page layout
 
@@ -23,16 +30,18 @@ Every check gets one of: **✓ On track / ! Watch / ✕ Behind / – No data**. 
 
 ## 3. Manager tasks
 
+Response times need at least 3 items in 90 days to be rated.
+
 | Check | On track | Watch | Behind |
 |---|---|---|---|
 | Time-off requests answered in (avg days, request → decision) | ≤ 2 | ≤ 4 | > 4 |
 | Time-off requests waiting 3+ days | 0 | 1 | 2+ |
 | Late clock-ins reviewed in (avg days) | ≤ 2 | ≤ 4 | > 4 |
 | Late clock-ins waiting 2+ days | 0 | ≤ 2 | 3+ |
-| Regional updates acknowledged in (avg days) | ≤ 1 | ≤ 3 | > 3 |
+| Regional updates acknowledged in (avg days) | ≤ 2 | ≤ 4 | > 4 |
 | Availability changes answered in (avg days) | ≤ 2 | ≤ 4 | > 4 |
-| Reviews overdue | 0 | ≤ 2 | 3+ |
-| Raises overdue (not yet recommended) | 0 | ≤ 2 | 3+ |
+| Reviews overdue | 0 | 1 | 2+ |
+| Raises not decided 30+ days after eligible (no recommendation, approved, denied or waiting, since eligible) | 0 | 1 | 2+ |
 | Follow-ups overdue | 0 | ≤ 2 | 3+ |
 
 ## 4. Scheduling
@@ -42,12 +51,12 @@ Every check gets one of: **✓ On track / ! Watch / ✕ Behind / – No data**. 
 | Weeks past deadline, not published | 0 | | 1+ |
 | Published on time (by Sat 7pm), last 6 weeks, with average days published ahead | 100% | ≥ 80% | < 80% |
 | Next deadline | more than 48 hrs away | within 48 hrs | |
-| Time spent building a week (active editing, avg) | ≤ 60 min | ≤ 120 min | > 120 min |
-| Shifts outside availability (this week and next) | 0 | ≤ 3 | 4+ |
+| Time spent building a week (active editing, avg) | shown for context, not rated | | |
+| Shifts outside availability (this week and next; only people who set availability) | ≤ 1 | ≤ 4 | 5+ |
 | Shifts outside store hours (this week and next) | 0 | ≤ 2 | 3+ |
-| People over 40 hours (this week and next) | 0 | ≤ 2 | 3+ |
+| People over 40 hours (this week and next), per 15 team members | 0 | ≤ 1 | more |
 | Days missing Window, Hot Bar or Middle (this week and next) | 0 | ≤ 2 | 3+ |
-| Hours scheduled next week vs a typical week | within 10% | within 20% | more |
+| Hours scheduled next week vs a typical week (average of the last 4 usual weeks; not rated when next week is unusual) | within 15% | within 25% | more |
 
 Also a **week-by-week table** for the last 6 weeks: edits, build time, and published date with days ahead (or "Not yet").
 
@@ -56,8 +65,8 @@ Also a **week-by-week table** for the last 6 weeks: edits, build time, and publi
 | Check | On track | Watch | Behind |
 |---|---|---|---|
 | Missed clock-outs (30 days) | 0 | 1 | 2+ |
-| Punches added or edited after the fact (30 days) | 0 | ≤ 3 | 4+ |
-| Hours worked vs scheduled (last full week) | within 5% | within 12% | more |
+| Punches added or edited after the fact (30 days), % of all punches | ≤ 2% | ≤ 5% | more |
+| Hours worked vs scheduled (last full week) | within 5% | within 10% | more |
 
 These come from the Touchpoint Timecard Audit Log import (store staff clock in on Touchpoint), the same as in the prototype.
 
@@ -65,7 +74,7 @@ These come from the Touchpoint Timecard Audit Log import (store staff clock in o
 
 - Last week's sales, sales per labor hour and labor cost %, each with week-over-week change, plus average ticket and average service time
 - Bar charts for the last 6 weeks: weekly sales, sales per labor hour, labor cost %, and late clock-ins / no-shows flagged
-- Week-over-week sales and sales per labor hour are rated: up = On track, down less than 5% = Watch, down 5%+ = Behind
+- Sales and sales per labor hour are rated against the **average of the last 4 usual weeks** (not last week alone, which swings with weather and holidays): down up to 3% = On track, up to 10% = Watch, more = Behind. Later: compare with the same week last year.
 
 ## 7. Team
 
@@ -83,14 +92,14 @@ Headcount, average tenure (months), trainees, average report card score, people 
 
 *Decided by Dustin Laster, Dec 10, 2026 (confirm with Robby):*
 
-1. **Checks and thresholds:** built with the placeholders above, all in `settings.shopReport` (`shared/shopReport.ts`, bands of [on track up to, watch up to]). **Dustin has changes to send**; update the defaults and this table when he does.
+1. **Checks and thresholds:** the tables above, revised by Dustin on Dec 10, 2026, all in `settings.shopReport` (`shared/shopReport.ts`, bands of [on track up to, watch up to]). Starting points: tune them from real data after 4–6 weeks live.
 2. ~~Store managers see their own?~~ **No.** Regional Managers (their stores) and Admins only.
 3. ~~Weekly automatic send?~~ **No.** A **Copy summary** button only.
 4. ~~Combine with the Regional overview?~~ **No, its own page**, next to the Manager report.
 
 Build notes:
 - Response times average the last 90 days (`responseLookbackDays`) and count items still waiting up to now, so leaving things unanswered doesn't look fast. Time-off requests a manager entered for someone aren't counted.
-- Reviews and raises overdue leave out the store manager (their own review is the regional's job). A raise isn't overdue once a recommendation is waiting.
+- Reviews and raises overdue leave out the store manager (their own review is the regional's job). Being eligible doesn't mean a raise is owed: a raise counts only 30 days (`raiseGraceDays`) after eligibility with no recommendation made since (waiting, approved or denied).
 - Scheduling checks for "this week and next" count from today on. "Days missing Window, Hot Bar or Middle" counts open days only.
 - On time counts only weeks that exist in Crew; older weeks show "Before Crew" in the week table.
 - Timecard checks are "No data" when the store has no Touchpoint timecards in the last 30 days.

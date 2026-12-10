@@ -78,7 +78,7 @@ reportRoutes.get('/shops', async (c) => {
     today: todayIn('America/Chicago'),
     stores: rows.map((r) => ({ ...r, score: score(r.checks) })),
     attention: needsAttention(rows),
-    summary: summaryText(rows, `${displayName(user)} · ${fmtDateLong(todayIn('America/Chicago'))}`),
+    summary: summaryText(rows.map((r) => ({ ...r, newToCrew: r.facts.newToCrew })), `${displayName(user)} · ${fmtDateLong(todayIn('America/Chicago'))}`),
     thresholds: settings.shopReport,
   })
 })

@@ -1,6 +1,8 @@
 // Shop report: the regional manager's scorecard of each store and its manager (docs/shop-report.md).
 // Decided by Dustin, Dec 10, 2026: regionals and admins only; Copy summary, no automatic sends; its own page.
-// Thresholds start as the spec's placeholders and live in settings.shopReport.
+// Thresholds live in settings.shopReport. Dustin's revisions (Dec 10, 2026): rates instead of counts where store size
+// matters, a minimum number of items before rating a response time, unusual weeks skipped, build time shown but not
+// rated, and stores new to Crew shown as New for their first weeks.
 
 export type Rating = 'ok' | 'watch' | 'behind' | 'none'
 
@@ -19,22 +21,25 @@ export interface ShopReportSettings {
   lateWaiting: Band
   alertAckDays: Band
   availabilityAnswerDays: Band
+  minItems: number // response times are rated only when at least this many items reached the manager
   reviewsOverdue: Band
+  raiseGraceDays: number // a raise counts as overdue this many days after eligibility with no recommendation
   raisesOverdue: Band
   followUpsOverdue: Band
   onTimeWeeks: number // weeks looked back for "published on time"
   onTimePct: Band // [on track at least, watch at least]: higher is better
-  buildMinutes: Band
-  outsideAvailability: Band
+  outsideAvailability: Band // counts only people who have set availability
   outsideHours: Band
-  over40: Band
+  perTeamMembers: number // over 40 is rated per this many team members
+  over40: Band // per `perTeamMembers` team members
   missingCoreDays: Band
-  hoursVsTypicalPct: Band
+  hoursVsTypicalPct: Band // weeks with a holiday, closure, special hours or promo are skipped
   missedClockOuts: Band
-  retroPunches: Band
+  retroPunchPct: Band // % of punches in 30 days added or edited after the fact
   workedVsScheduledPct: Band
-  salesDownPct: number // week-over-week drop at or past this is Behind; any smaller drop is Watch
+  salesDownPct: Band // drop vs the 4-week average: [on track down to, watch down to]; past that is Behind
   responseLookbackDays: number // how far back response times are averaged
+  newStoreWeeks: number // a store's first weeks on Crew show New instead of ratings
 }
 
 export const DEFAULT_SHOP_REPORT: ShopReportSettings = {
@@ -44,24 +49,27 @@ export const DEFAULT_SHOP_REPORT: ShopReportSettings = {
   lateReviewDays: [2, 4],
   lateWaitingDays: 2,
   lateWaiting: [0, 2],
-  alertAckDays: [1, 3],
+  alertAckDays: [2, 4],
   availabilityAnswerDays: [2, 4],
-  reviewsOverdue: [0, 2],
-  raisesOverdue: [0, 2],
+  minItems: 3,
+  reviewsOverdue: [0, 1],
+  raiseGraceDays: 30,
+  raisesOverdue: [0, 1],
   followUpsOverdue: [0, 2],
   onTimeWeeks: 6,
   onTimePct: [100, 80],
-  buildMinutes: [60, 120],
-  outsideAvailability: [0, 3],
+  outsideAvailability: [1, 4],
   outsideHours: [0, 2],
-  over40: [0, 2],
+  perTeamMembers: 15,
+  over40: [0, 1],
   missingCoreDays: [0, 2],
-  hoursVsTypicalPct: [10, 20],
+  hoursVsTypicalPct: [15, 25],
   missedClockOuts: [0, 1],
-  retroPunches: [0, 3],
-  workedVsScheduledPct: [5, 12],
-  salesDownPct: 5,
+  retroPunchPct: [2, 5],
+  workedVsScheduledPct: [5, 10],
+  salesDownPct: [3, 10],
   responseLookbackDays: 90,
+  newStoreWeeks: 4,
 }
 
 /** Lower is better. */
@@ -76,10 +84,10 @@ export function rateMin(v: number | null, [ok, watch]: Band): Rating {
   return v >= ok ? 'ok' : v >= watch ? 'watch' : 'behind'
 }
 
-/** Week-over-week change: up = On track, down less than `downPct` = Watch, down more = Behind. */
-export function rateChange(pct: number | null, downPct: number): Rating {
+/** A % change where drops are bad: down up to `ok` = On track, up to `watch` = Watch, more = Behind. */
+export function rateChange(pct: number | null, [ok, watch]: Band): Rating {
   if (pct == null || !Number.isFinite(pct)) return 'none'
-  return pct >= 0 ? 'ok' : pct > -downPct ? 'watch' : 'behind'
+  return pct >= -ok ? 'ok' : pct >= -watch ? 'watch' : 'behind'
 }
 
 /** Average of numbers, or null when there are none. */
@@ -108,11 +116,14 @@ export interface WeekRow {
 export interface StoreFacts {
   // Manager tasks
   timeOffAnswerDays: number | null
+  timeOffCount: number // requests behind the average
   timeOffWaiting: number
   lateReviewDays: number | null // null until the attendance review page exists
   lateWaiting: number | null
   alertAckDays: number | null
+  alertCount: number
   availabilityAnswerDays: number | null
+  availabilityCount: number
   reviewsOverdue: number
   raisesOverdue: number
   followUpsOverdue: number
@@ -128,17 +139,22 @@ export interface StoreFacts {
   over40: number
   missingCoreDays: number
   nextWeekMinutes: number
-  typicalWeekMinutes: number | null
+  typicalWeekMinutes: number | null // average of the last 4 usual weeks
+  unusualNextWeek: string | null // why next week isn't compared (holiday, special hours, promo)
   weeks: WeekRow[]
   // Timecards (Touchpoint)
   timecards: boolean // false when no Touchpoint timecards were imported in 30 days
   missedClockOuts: number
   retroPunches: number
+  punches30: number // all punches in the same 30 days
   lastWeekWorked: number | null
   lastWeekScheduled: number | null
   lateClockIns4w: number
-  // Trend (needs Touchpoint sales; not built yet)
-  sales: null | { lastWeekCents: number; prevWeekCents: number; splh: number | null; prevSplh: number | null; laborPct: number | null }
+  // Trend (needs Touchpoint sales; not built yet). Last week vs the average of the 4 usual weeks before it.
+  sales: null | { lastWeekCents: number; typicalWeekCents: number | null; splh: number | null; typicalSplh: number | null; laborPct: number | null }
+  // Store age
+  crewSince: string | null // the first week the store has on Crew
+  newToCrew: boolean // in its first `newStoreWeeks` weeks: shown as New, not rated
   // Team
   headcount: number
   avgTenureMonths: number | null
@@ -160,11 +176,13 @@ export interface Check {
   attention: string
   link: string // where to go to fix it (store-relative)
   note?: string // why there's no data, etc.
+  info?: boolean // shown for context, never rated
 }
 
 const n = (v: number, one: string, many = `${one}s`) => `${v} ${v === 1 ? one : many}`
 const days = (v: number | null) => (v == null ? '—' : `${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v)} day${v === 1 ? '' : 's'}`)
 const pct = (v: number | null, signed = false) => (v == null ? '—' : `${signed && v > 0 ? '+' : ''}${Math.round(v)}%`)
+const fmt1 = (v: number) => v.toFixed(1).replace(/\.0$/, '')
 const mins = (v: number | null) => (v == null ? '—' : v < 60 ? `${Math.round(v)} min` : `${Math.floor(v / 60)} hr${Math.round(v % 60) ? ` ${Math.round(v % 60)} min` : ''}`)
 
 export function storeChecks(f: StoreFacts, t: ShopReportSettings): Check[] {
@@ -173,18 +191,24 @@ export function storeChecks(f: StoreFacts, t: ShopReportSettings): Check[] {
   const tc = (v: number) => (f.timecards ? v : null)
   const noTimecards = f.timecards ? undefined : 'No Touchpoint timecards imported in the last 30 days.'
   const noSales = 'Needs the Touchpoint sales import (not built yet).'
-  const salesPct = f.sales ? pctChange(f.sales.prevWeekCents, f.sales.lastWeekCents) : null
-  const splhPct = f.sales ? pctChange(f.sales.prevSplh, f.sales.splh) : null
+  const salesPct = f.sales ? pctChange(f.sales.typicalWeekCents, f.sales.lastWeekCents) : null
+  const splhPct = f.sales ? pctChange(f.sales.typicalSplh, f.sales.splh) : null
+  // Response times need a few items before they mean anything.
+  const enough = (v: number | null, count: number) => (count >= t.minItems ? v : null)
+  const few = (count: number, what: string) => (count >= t.minItems ? undefined : count ? `Only ${n(count, what)} in ${t.responseLookbackDays} days; rated from ${t.minItems}.` : `No ${what}s in ${t.responseLookbackDays} days.`)
+  const per = t.perTeamMembers
+  const over40Rate = f.headcount ? (f.over40 * per) / f.headcount : null
+  const retroPct = f.punches30 ? (f.retroPunches / f.punches30) * 100 : null
   const checks: Check[] = [
     // Manager tasks
-    { key: 'timeOffAnswer', section: 'tasks', label: 'Time-off requests answered in (avg)', value: days(f.timeOffAnswerDays), rating: rateMax(f.timeOffAnswerDays, t.timeOffAnswerDays), attention: `time-off requests take ${days(f.timeOffAnswerDays)} to answer`, link: '/time-off' },
+    { key: 'timeOffAnswer', section: 'tasks', label: 'Time-off requests answered in (avg)', value: days(f.timeOffAnswerDays), rating: rateMax(enough(f.timeOffAnswerDays, f.timeOffCount), t.timeOffAnswerDays), attention: `time-off requests take ${days(f.timeOffAnswerDays)} to answer`, link: '/time-off', note: few(f.timeOffCount, 'request') },
     { key: 'timeOffWaiting', section: 'tasks', label: `Time-off requests waiting ${t.timeOffWaitingDays}+ days`, value: String(f.timeOffWaiting), rating: rateMax(f.timeOffWaiting, t.timeOffWaiting), attention: `time-off requests waiting ${t.timeOffWaitingDays}+ days — ${f.timeOffWaiting}`, link: '/time-off' },
     { key: 'lateReview', section: 'tasks', label: 'Late clock-ins reviewed in (avg)', value: days(f.lateReviewDays), rating: rateMax(f.lateReviewDays, t.lateReviewDays), attention: `late clock-ins take ${days(f.lateReviewDays)} to review`, link: '/dashboard', note: f.lateReviewDays == null ? 'Needs the attendance review page (not built yet).' : undefined },
     { key: 'lateWaiting', section: 'tasks', label: `Late clock-ins waiting ${t.lateWaitingDays}+ days`, value: f.lateWaiting == null ? '—' : String(f.lateWaiting), rating: rateMax(f.lateWaiting, t.lateWaiting), attention: `late clock-ins waiting ${t.lateWaitingDays}+ days — ${f.lateWaiting}`, link: '/dashboard', note: f.lateWaiting == null ? 'Needs the attendance review page (not built yet).' : undefined },
-    { key: 'alertAck', section: 'tasks', label: 'Regional updates acknowledged in (avg)', value: days(f.alertAckDays), rating: rateMax(f.alertAckDays, t.alertAckDays), attention: `regional updates take ${days(f.alertAckDays)} to acknowledge`, link: '/dashboard' },
-    { key: 'availabilityAnswer', section: 'tasks', label: 'Availability changes answered in (avg)', value: days(f.availabilityAnswerDays), rating: rateMax(f.availabilityAnswerDays, t.availabilityAnswerDays), attention: `availability changes take ${days(f.availabilityAnswerDays)} to answer`, link: '/dashboard' },
+    { key: 'alertAck', section: 'tasks', label: 'Regional updates acknowledged in (avg)', value: days(f.alertAckDays), rating: rateMax(enough(f.alertAckDays, f.alertCount), t.alertAckDays), attention: `regional updates take ${days(f.alertAckDays)} to acknowledge`, link: '/dashboard', note: few(f.alertCount, 'update') },
+    { key: 'availabilityAnswer', section: 'tasks', label: 'Availability changes answered in (avg)', value: days(f.availabilityAnswerDays), rating: rateMax(enough(f.availabilityAnswerDays, f.availabilityCount), t.availabilityAnswerDays), attention: `availability changes take ${days(f.availabilityAnswerDays)} to answer`, link: '/dashboard', note: few(f.availabilityCount, 'change') },
     { key: 'reviewsOverdue', section: 'tasks', label: 'Reviews overdue', value: String(f.reviewsOverdue), rating: rateMax(f.reviewsOverdue, t.reviewsOverdue), attention: `reviews overdue — ${f.reviewsOverdue}`, link: '/team' },
-    { key: 'raisesOverdue', section: 'tasks', label: 'Raises overdue (not yet recommended)', value: String(f.raisesOverdue), rating: rateMax(f.raisesOverdue, t.raisesOverdue), attention: `raises overdue — ${f.raisesOverdue}`, link: '/team' },
+    { key: 'raisesOverdue', section: 'tasks', label: `Raises not decided ${t.raiseGraceDays}+ days after eligible`, value: String(f.raisesOverdue), rating: rateMax(f.raisesOverdue, t.raisesOverdue), attention: `raises not decided ${t.raiseGraceDays}+ days after eligible — ${f.raisesOverdue}`, link: '/team' },
     { key: 'followUpsOverdue', section: 'tasks', label: 'Follow-ups overdue', value: String(f.followUpsOverdue), rating: rateMax(f.followUpsOverdue, t.followUpsOverdue), attention: `follow-ups overdue — ${f.followUpsOverdue}`, link: '/team' },
     // Scheduling
     { key: 'weeksOverdue', section: 'scheduling', label: 'Weeks past deadline, not published', value: String(f.weeksOverdue), rating: rateMax(f.weeksOverdue, [0, 0]), attention: `schedules overdue — ${f.weeksOverdue}`, link: '/schedule' },
@@ -206,24 +230,33 @@ export function storeChecks(f: StoreFacts, t: ShopReportSettings): Check[] {
       attention: f.nextDeadline ? `next schedule due in ${hoursLeft(f.nextDeadline.msLeft)}` : '',
       link: f.nextDeadline ? `/schedule?week=${f.nextDeadline.week}` : '/schedule',
     },
-    { key: 'buildTime', section: 'scheduling', label: 'Time spent building a week (avg)', value: mins(f.buildMinutesAvg), rating: rateMax(f.buildMinutesAvg, t.buildMinutes), attention: `building a week takes ${mins(f.buildMinutesAvg)}`, link: '/schedule' },
-    { key: 'outsideAvailability', section: 'scheduling', label: 'Shifts outside availability (this week and next)', value: String(f.outsideAvailability), rating: rateMax(f.outsideAvailability, t.outsideAvailability), attention: `shifts outside availability — ${f.outsideAvailability}`, link: '/schedule' },
+    { key: 'buildTime', section: 'scheduling', label: 'Time spent building a week (avg)', value: mins(f.buildMinutesAvg), rating: 'none', attention: '', link: '/schedule', info: true, note: 'For context, not rated: fast can mean last week was copied without a look.' },
+    { key: 'outsideAvailability', section: 'scheduling', label: 'Shifts outside availability (this week and next)', note: 'Counts only people who have set availability.', value: String(f.outsideAvailability), rating: rateMax(f.outsideAvailability, t.outsideAvailability), attention: `shifts outside availability — ${f.outsideAvailability}`, link: '/schedule' },
     { key: 'outsideHours', section: 'scheduling', label: 'Shifts outside store hours (this week and next)', value: String(f.outsideHours), rating: rateMax(f.outsideHours, t.outsideHours), attention: `shifts outside store hours — ${f.outsideHours}`, link: '/schedule' },
-    { key: 'over40', section: 'scheduling', label: 'People over 40 hours (this week and next)', value: String(f.over40), rating: rateMax(f.over40, t.over40), attention: `people scheduled over 40 hours — ${f.over40}`, link: '/schedule' },
+    { key: 'over40', section: 'scheduling', label: 'People over 40 hours (this week and next)', value: f.over40 && f.headcount ? `${f.over40} (${fmt1(over40Rate!)} per ${per} people)` : String(f.over40), rating: rateMax(over40Rate, t.over40), note: `Rated per ${per} team members.`, attention: `people scheduled over 40 hours — ${f.over40}`, link: '/schedule' },
     { key: 'missingCore', section: 'scheduling', label: 'Days missing Window, Hot Bar or Middle (this week and next)', value: String(f.missingCoreDays), rating: rateMax(f.missingCoreDays, t.missingCoreDays), attention: `days missing Window, Hot Bar or Middle — ${f.missingCoreDays}`, link: '/schedule' },
     {
       key: 'hoursVsTypical',
       section: 'scheduling',
       label: 'Hours scheduled next week vs a typical week',
       value: hoursVsTypical == null ? '—' : `${Math.round(f.nextWeekMinutes / 60)}h vs ${Math.round(f.typicalWeekMinutes! / 60)}h (${pct(hoursVsTypical, true)})`,
-      rating: rateMax(hoursVsTypical == null ? null : Math.abs(hoursVsTypical), t.hoursVsTypicalPct),
+      rating: f.unusualNextWeek ? 'none' : rateMax(hoursVsTypical == null ? null : Math.abs(hoursVsTypical), t.hoursVsTypicalPct),
       attention: `next week's hours are ${pct(hoursVsTypical, true)} vs a typical week`,
       link: '/schedule',
-      note: hoursVsTypical == null ? 'Needs a few published weeks to compare against.' : undefined,
+      note: f.unusualNextWeek ? `Not rated: next week has ${f.unusualNextWeek}.` : hoursVsTypical == null ? 'Needs a few usual weeks to compare against (holiday and promo weeks are skipped).' : undefined,
     },
     // Timecards
     { key: 'missedClockOuts', section: 'timecards', label: 'Missed clock-outs (30 days)', value: f.timecards ? String(f.missedClockOuts) : '—', rating: rateMax(tc(f.missedClockOuts), t.missedClockOuts), attention: `missed clock-outs in 30 days — ${f.missedClockOuts}`, link: '/timesheets', note: noTimecards },
-    { key: 'retroPunches', section: 'timecards', label: 'Punches added or edited after the fact (30 days)', value: f.timecards ? String(f.retroPunches) : '—', rating: rateMax(tc(f.retroPunches), t.retroPunches), attention: `punches added or edited after the fact — ${f.retroPunches}`, link: '/timesheets', note: noTimecards },
+    {
+      key: 'retroPunches',
+      section: 'timecards',
+      label: 'Punches added or edited after the fact (30 days)',
+      value: f.timecards ? (retroPct == null ? String(f.retroPunches) : `${f.retroPunches} of ${f.punches30} (${fmt1(retroPct)}%)`) : '—',
+      rating: rateMax(f.timecards ? retroPct : null, t.retroPunchPct),
+      attention: `${fmt1(retroPct ?? 0)}% of punches added or edited after the fact (${f.retroPunches})`,
+      link: '/timesheets',
+      note: noTimecards,
+    },
     {
       key: 'workedVsScheduled',
       section: 'timecards',
@@ -235,9 +268,14 @@ export function storeChecks(f: StoreFacts, t: ShopReportSettings): Check[] {
       note: noTimecards,
     },
     // Trend
-    { key: 'salesWow', section: 'trend', label: 'Sales, week over week', value: pct(salesPct, true), rating: rateChange(salesPct, t.salesDownPct), attention: `sales ${pct(salesPct, true)} week over week`, link: '/dashboard', note: f.sales ? undefined : noSales },
-    { key: 'splhWow', section: 'trend', label: 'Sales per labor hour, week over week', value: pct(splhPct, true), rating: rateChange(splhPct, t.salesDownPct), attention: `sales per labor hour ${pct(splhPct, true)} week over week`, link: '/dashboard', note: f.sales ? undefined : noSales },
+    { key: 'salesWow', section: 'trend', label: 'Sales last week vs the 4-week average', value: pct(salesPct, true), rating: rateChange(salesPct, t.salesDownPct), attention: `sales ${pct(salesPct, true)} vs the 4-week average`, link: '/dashboard', note: f.sales ? undefined : noSales },
+    { key: 'splhWow', section: 'trend', label: 'Sales per labor hour vs the 4-week average', value: pct(splhPct, true), rating: rateChange(splhPct, t.salesDownPct), attention: `sales per labor hour ${pct(splhPct, true)} vs the 4-week average`, link: '/dashboard', note: f.sales ? undefined : noSales },
   ]
+  // A store in its first weeks on Crew shows New instead of ratings: one rough first week shouldn't follow it for months.
+  if (f.newToCrew) {
+    const note = `New to Crew${f.crewSince ? ` (since the week of ${f.crewSince})` : ''}; rated after ${t.newStoreWeeks} weeks.`
+    return checks.map((c) => (c.rating === 'none' ? c : { ...c, rating: 'none' as const, note }))
+  }
   return checks
 }
 
@@ -273,10 +311,14 @@ export function needsAttention(stores: { id: number; name: string; checks: Check
 }
 
 /** Plain-text summary to paste into an email or text. */
-export function summaryText(stores: { id: number; name: string; manager: string | null; checks: Check[] }[], generatedFor: string): string {
+export function summaryText(stores: { id: number; name: string; manager: string | null; checks: Check[]; newToCrew?: boolean }[], generatedFor: string): string {
   const lines = [`Shop report · ${generatedFor}`, '']
   for (const s of stores) {
     const sc = score(s.checks)
+    if (s.newToCrew) {
+      lines.push(`${s.name}${s.manager ? ` (${s.manager})` : ''}: new to Crew, not rated yet`)
+      continue
+    }
     lines.push(`${s.name}${s.manager ? ` (${s.manager})` : ''}: ${sc.onTrack}/${sc.rated} on track${sc.behind ? `, ${sc.behind} behind` : ''}${sc.watch ? `, ${sc.watch} to watch` : ''}`)
   }
   const behind = stores.flatMap((s) => s.checks.filter((c) => c.rating === 'behind').map((c) => `- ${s.name}: ${c.attention}`))

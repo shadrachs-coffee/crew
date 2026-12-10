@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
+import { and, count, eq, gte, inArray, isNull, lte, min, or } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { displayName, loadSettings, type DB } from './core'
 import { shiftOut } from '../routes/schedule'
@@ -29,17 +29,17 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
   const nextWeek = addDays(thisWeek, 7)
   const lastWeek = addDays(thisWeek, -7)
   const since = now - t.responseLookbackDays * DAY
-  const historyFrom = addDays(thisWeek, -7 * Math.max(t.onTimeWeeks, 4))
+  const historyFrom = addDays(thisWeek, -7 * Math.max(t.onTimeWeeks, 8)) // 8 weeks back so 4 usual weeks can be found
   const lastWeekFrom = zonedToUtc(lastWeek, 0, tz)
   const lastWeekTo = zonedToUtc(thisWeek, 0, tz)
 
-  const [users, timeOff, alerts, availReqs, followUps, raises, weeks, shifts, availRows, hours, exceptions, tpFlags, tpImports, punches, lates] = await Promise.all([
+  const [users, timeOff, alerts, availReqs, followUps, raiseRows, weeks, shifts, availRows, hours, exceptions, tpFlags, tpImports, punches, lates, firstWeeks, punchCounts, promoRows] = await Promise.all([
     db.select().from(schema.users).where(inArray(schema.users.storeId, ids)),
     db.select().from(schema.timeOff).where(and(inArray(schema.timeOff.storeId, ids), or(gte(schema.timeOff.createdAt, since), eq(schema.timeOff.status, 'pending')))),
     db.select().from(schema.storeAlerts).where(and(inArray(schema.storeAlerts.storeId, ids), gte(schema.storeAlerts.createdAt, since))),
     db.select().from(schema.availabilityRequests).where(and(inArray(schema.availabilityRequests.storeId, ids), or(gte(schema.availabilityRequests.createdAt, since), eq(schema.availabilityRequests.status, 'pending')))),
     db.select().from(schema.followUps).where(and(inArray(schema.followUps.storeId, ids), isNull(schema.followUps.doneAt))),
-    db.select().from(schema.raiseRequests).where(and(inArray(schema.raiseRequests.storeId, ids), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin']))),
+    db.select().from(schema.raiseRequests).where(and(inArray(schema.raiseRequests.storeId, ids), or(inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin']), gte(schema.raiseRequests.createdAt, now - 2 * 365 * DAY)))),
     db.select().from(schema.weeks).where(and(inArray(schema.weeks.storeId, ids), gte(schema.weeks.weekStart, historyFrom))),
     db.select().from(schema.shifts).where(and(inArray(schema.shifts.storeId, ids), gte(schema.shifts.date, historyFrom), lte(schema.shifts.date, addDays(nextWeek, 5)))),
     db.select({ a: schema.availability }).from(schema.availability).innerJoin(schema.users, eq(schema.users.id, schema.availability.userId)).where(inArray(schema.users.storeId, ids)),
@@ -48,12 +48,20 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
       .select({ e: schema.storeExceptions, storeId: schema.storeExceptionStores.storeId })
       .from(schema.storeExceptions)
       .innerJoin(schema.storeExceptionStores, eq(schema.storeExceptionStores.exceptionId, schema.storeExceptions.id))
-      .where(and(inArray(schema.storeExceptionStores.storeId, ids), isNull(schema.storeExceptions.deletedAt), gte(schema.storeExceptions.endDate, today), lte(schema.storeExceptions.startDate, addDays(nextWeek, 5)))),
+      .where(and(inArray(schema.storeExceptionStores.storeId, ids), isNull(schema.storeExceptions.deletedAt), gte(schema.storeExceptions.endDate, historyFrom), lte(schema.storeExceptions.startDate, addDays(nextWeek, 5)))),
     db.select().from(schema.touchpointFlags).where(and(inArray(schema.touchpointFlags.storeId, ids), gte(schema.touchpointFlags.date, addDays(today, -30)))),
     db.select({ storeId: schema.touchpointImports.storeId }).from(schema.touchpointImports).where(and(inArray(schema.touchpointImports.storeId, ids), gte(schema.touchpointImports.toDate, addDays(today, -30)))),
     db.select().from(schema.punches).where(and(inArray(schema.punches.storeId, ids), gte(schema.punches.at, lastWeekFrom - DAY), lte(schema.punches.at, lastWeekTo + DAY), isNull(schema.punches.deletedAt))),
     db.select().from(schema.attendanceFlags).where(and(inArray(schema.attendanceFlags.storeId, ids), gte(schema.attendanceFlags.date, addDays(today, -28)))),
+    db.select({ storeId: schema.weeks.storeId, first: min(schema.weeks.weekStart) }).from(schema.weeks).where(inArray(schema.weeks.storeId, ids)).groupBy(schema.weeks.storeId),
+    db.select({ storeId: schema.punches.storeId, n: count() }).from(schema.punches).where(and(inArray(schema.punches.storeId, ids), gte(schema.punches.at, now - 30 * DAY), isNull(schema.punches.deletedAt))).groupBy(schema.punches.storeId),
+    db
+      .select({ storeId: schema.promoStores.storeId, name: schema.promos.name, startDate: schema.promos.startDate, endDate: schema.promos.endDate })
+      .from(schema.promos)
+      .innerJoin(schema.promoStores, eq(schema.promoStores.promoId, schema.promos.id))
+      .where(and(inArray(schema.promoStores.storeId, ids), isNull(schema.promos.deletedAt), gte(schema.promos.endDate, historyFrom), lte(schema.promos.startDate, addDays(nextWeek, 5)))),
   ])
+  const raises = raiseRows.filter((r) => r.status === 'pending' || r.status === 'awaiting_admin')
   const availability = new Map(availRows.map(({ a }) => [a.userId, { days: a.days, weekMinutes: a.weekMinutes } as Availability]))
   const limits = { minutesBeforeOpen: settings.scheduling.minutesBeforeOpen, minutesAfterClose: settings.scheduling.minutesAfterClose }
   const daysAgo = (from: number, to: number) => (to - from) / DAY
@@ -65,14 +73,20 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
 
     // Manager tasks. Response times include items still waiting (counted up to now), so ignoring them doesn't look fast.
     const myTimeOff = timeOff.filter((r) => r.storeId === store.id && r.createdBy === r.userId && r.status !== 'cancelled')
-    const timeOffAnswerDays = avg(myTimeOff.filter((r) => r.createdAt >= since).map((r) => daysAgo(r.createdAt, r.decidedAt ?? now)))
+    const timeOffAnswered = myTimeOff.filter((r) => r.createdAt >= since).map((r) => daysAgo(r.createdAt, r.decidedAt ?? now))
+    const timeOffAnswerDays = avg(timeOffAnswered)
     const timeOffWaiting = myTimeOff.filter((r) => r.status === 'pending' && now - r.createdAt >= t.timeOffWaitingDays * DAY).length
-    const alertAckDays = avg(alerts.filter((a) => a.storeId === store.id).map((a) => daysAgo(a.createdAt, a.acknowledgedAt ?? now)))
-    const availabilityAnswerDays = avg(availReqs.filter((r) => r.storeId === store.id && r.status !== 'withdrawn' && r.createdAt >= since).map((r) => daysAgo(r.createdAt, r.decidedAt ?? now)))
+    const alertDays = alerts.filter((a) => a.storeId === store.id).map((a) => daysAgo(a.createdAt, a.acknowledgedAt ?? now))
+    const availDays = availReqs.filter((r) => r.storeId === store.id && r.status !== 'withdrawn' && r.createdAt >= since).map((r) => daysAgo(r.createdAt, r.decidedAt ?? now))
     const growth = staff.map((p) => ({ p, g: growthSchedule(p, settings, today) }))
-    const pendingRaise = new Set(raises.filter((r) => r.storeId === store.id).map((r) => r.userId))
     const reviewsOverdue = growth.filter((x) => x.g.reviewDue === 'overdue').length
-    const raisesOverdue = growth.filter((x) => x.g.raiseDue === 'overdue' && !pendingRaise.has(x.p.id)).length
+    // Eligible isn't owed: a raise counts only when the grace period has passed with no recommendation
+    // (pending, approved or denied) made since the person became eligible.
+    const raisesOverdue = growth.filter(({ p, g }) => {
+      if (!g.nextRaise || addDays(g.nextRaise, t.raiseGraceDays) >= today) return false
+      const eligibleAt = zonedToUtc(g.nextRaise, 0, store.timezone)
+      return !raiseRows.some((r) => r.userId === p.id && r.createdAt >= eligibleAt)
+    }).length
     const followUpsOverdue = followUps.filter((f) => f.storeId === store.id && f.dueDate < today).length
 
     // Scheduling
@@ -126,7 +140,18 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
       return CORE.some((p) => !covered.has(p))
     }).length
     const weekMinutes = (ws: string) => myShifts.filter((s) => mondayOf(s.date) === ws).reduce((a, s) => a + shiftMinutes(s), 0)
-    const typical = avg([1, 2, 3, 4].map((i) => weekMinutes(addDays(thisWeek, -7 * i))).filter((m) => m > 0))
+    // Weeks with a holiday, closure, special hours or promo aren't typical: skip them on both sides of the comparison.
+    const myPromos = promoRows.filter((p) => p.storeId === store.id)
+    const unusual = (ws: string): string | null => {
+      const sat = addDays(ws, 5)
+      const e = ex.find((x) => x.startDate <= sat && x.endDate >= ws)
+      if (e) return e.type === 'closed' ? `a closure (${e.name})` : `special hours (${e.name})`
+      const p = myPromos.find((x) => x.startDate <= sat && x.endDate >= ws)
+      return p ? `a promo (${p.name})` : null
+    }
+    const usualWeeks = Array.from({ length: 8 }, (_, i) => addDays(thisWeek, -7 * (i + 1))).filter((ws) => ws >= historyFrom && !unusual(ws))
+    const typical = avg(usualWeeks.slice(0, 4).map(weekMinutes).filter((m) => m > 0))
+    const crewSince = firstWeeks.find((w) => w.storeId === store.id)?.first ?? null
 
     // Timecards (Touchpoint)
     const myFlags = tpFlags.filter((f) => f.storeId === store.id)
@@ -142,11 +167,14 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
 
     const facts: StoreFacts = {
       timeOffAnswerDays,
+      timeOffCount: timeOffAnswered.length,
       timeOffWaiting,
       lateReviewDays: null, // attendance review page not built yet (docs/attendance.md)
       lateWaiting: null,
-      alertAckDays,
-      availabilityAnswerDays,
+      alertAckDays: avg(alertDays),
+      alertCount: alertDays.length,
+      availabilityAnswerDays: avg(availDays),
+      availabilityCount: availDays.length,
       reviewsOverdue,
       raisesOverdue,
       followUpsOverdue,
@@ -162,10 +190,12 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
       missingCoreDays,
       nextWeekMinutes: weekMinutes(nextWeek),
       typicalWeekMinutes: typical,
+      unusualNextWeek: unusual(nextWeek),
       weeks: weekRows,
       timecards,
       missedClockOuts: myFlags.filter((f) => f.kind === 'missed_out').length,
       retroPunches: myFlags.filter((f) => f.kind === 'retro' || f.kind === 'edit').length,
+      punches30: punchCounts.find((c) => c.storeId === store.id)?.n ?? 0,
       lastWeekWorked: timecards ? lastWeekWorked : null,
       lastWeekScheduled: timecards ? lastWeekScheduled : null,
       lateClockIns4w: lates.filter((l) => l.storeId === store.id && l.status !== 'disregarded').length,
@@ -175,6 +205,8 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
       trainees: team.filter((u) => u.role === 'trainee').length,
       noAvailability: staff.filter((u) => !availability.has(u.id)).length,
       raiseRequestsWaiting: raises.filter((r) => r.storeId === store.id).length,
+      crewSince,
+      newToCrew: !crewSince || addDays(crewSince, 7 * t.newStoreWeeks) > today,
     }
     return { id: store.id, name: store.name, manager: manager ? displayName(manager) : null, facts, checks: storeChecks(facts, t) }
   })

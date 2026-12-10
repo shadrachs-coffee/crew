@@ -136,7 +136,15 @@ interface Shift { id: number; storeId: number; userId: number; date: string; sta
 const shifts: Shift[] = []
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
-  for (const week of [...payPeriod.weeks.filter((w) => w < thisWeek), thisWeek, nextWeek]) {
+  const scheduledWeeks = [...payPeriod.weeks.filter((w) => w < thisWeek), thisWeek, nextWeek]
+  // Four earlier published weeks (rows only, no shifts) so the stores aren't "new to Crew" in the shop report
+  // and the on-time history has six weeks. The 2nd store published one of them late.
+  for (let i = 4; i >= 1; i--) {
+    const week = addDays(scheduledWeeks[0], -7 * i)
+    const publishedAt = s.id === 2 && i === 3 ? zonedToUtc(addDays(week, -6), 9 * 60, TZ) : zonedToUtc(addDays(week, -10), 15 * 60, TZ)
+    insert('weeks', { store_id: s.id, week_start: week, status: 'published', published_at: publishedAt, edited_since_publish: 0, first_published_at: publishedAt, first_published_by: team[0].id, publish_count: 1, edit_count: 30 + ((s.id * 5 + i) % 30), build_minutes: 30 + ((s.id * 13 + i * 7) % 60), last_edit_at: publishedAt })
+  }
+  for (const week of scheduledWeeks) {
     // Publishing deadline samples (docs/schedule-deadlines.md): most weeks published the Friday before the Saturday deadline;
     // every 5th store published late; next week is still a draft (overdue) except at every 3rd store.
     const published = week !== nextWeek || s.id % 3 === 0

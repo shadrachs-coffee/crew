@@ -27,7 +27,8 @@ interface Report {
 const RATING_STATUS: Record<Rating, Status> = { ok: 'success', watch: 'warning', behind: 'accent', none: 'inert' }
 const RATING_COLOR: Record<Rating, string> = { ok: 'var(--status-success)', watch: 'var(--status-warning)', behind: 'var(--accent)', none: 'var(--ink-faint)' }
 
-function RatingPill({ r }: { r: Rating }) {
+function RatingPill({ r, info }: { r: Rating; info?: boolean }) {
+  if (info) return <Pill status="inert" dot={false}>For context</Pill>
   return (
     <Pill status={RATING_STATUS[r]} dot={false}>
       {RATING_MARK[r]} {RATING_LABEL[r]}
@@ -59,7 +60,7 @@ function OnTrackBar({ score }: { score: StoreScore }) {
 function Cell({ c, children }: { c: Check; children: React.ReactNode }) {
   return (
     <td className="px-3 py-2.5 text-[13px] tabular-nums" title={`${c.label}: ${c.value} · ${RATING_LABEL[c.rating]}${c.note ? ` · ${c.note}` : ''}`}>
-      <span style={{ color: c.rating === 'behind' ? 'var(--accent)' : c.rating === 'watch' ? 'var(--status-warning)' : undefined }} className={cx(c.rating === 'none' && 'text-faint')}>
+      <span style={{ color: c.rating === 'behind' ? 'var(--accent)' : c.rating === 'watch' ? 'var(--status-warning)' : undefined }} className={cx(c.rating === 'none' && !c.info && 'text-faint')}>
         {children}
       </span>
     </td>
@@ -125,7 +126,13 @@ export function ShopReportPage() {
                         <div className="text-[12px] text-muted">{s.manager ?? 'No manager'}</div>
                       </td>
                       <td className="px-3 py-2.5">
-                        <OnTrackBar score={s.score} />
+                        {s.facts.newToCrew ? (
+                          <span title={`New to Crew; rated after its first weeks.`}>
+                            <Pill status="inert">New</Pill>
+                          </span>
+                        ) : (
+                          <OnTrackBar score={s.score} />
+                        )}
                       </td>
                       {/* Sales, sales per labor hour and labor % get their own columns once the Touchpoint sales import exists. */}
                       <td className="px-3 py-2.5 text-[13px] text-faint" title="Needs the Touchpoint sales import (not built yet).">
@@ -180,7 +187,7 @@ export function ShopReportPage() {
         </Panel>
 
         <p className="text-[12px] text-muted">
-          ✓ On track · ! Watch · ✕ Behind · – No data. Response times count days from when an item reaches the manager to when they act on it, including items still waiting. Thresholds are placeholders an admin can change in settings.
+          ✓ On track · ! Watch · ✕ Behind · – No data. Response times count days from when an item reaches the manager to when they act on it, including items still waiting, and are rated once a store has a few. Counts that depend on store size are rated per team member or per punch. Weeks with a holiday, special hours or a promo aren't compared with typical weeks. Stores new to Crew show New for their first weeks. Thresholds are starting points an admin can change in settings.
         </p>
       </div>
     </div>
@@ -196,7 +203,7 @@ function StoreDetails({ s, onOpen, onClose }: { s: StoreRow; onOpen: (link: stri
         <span className="flex flex-wrap items-center gap-2">
           {s.name}
           <span className="text-[13px] font-normal text-muted">
-            {s.manager ?? 'No manager'} · {s.score.onTrack} of {s.score.rated} checks on track
+            {s.manager ?? 'No manager'} · {f.newToCrew ? 'New to Crew, not rated yet' : `${s.score.onTrack} of ${s.score.rated} checks on track`}
           </span>
         </span>
       }
@@ -216,7 +223,7 @@ function StoreDetails({ s, onOpen, onClose }: { s: StoreRow; onOpen: (link: stri
                 .map((c) => (
                   <div key={c.key} className="flex items-center gap-3 border-b border-line py-1.5 text-[13px] last:border-0">
                     <span className="w-[6.5rem] shrink-0">
-                      <RatingPill r={c.rating} />
+                      <RatingPill r={c.rating} info={c.info} />
                     </span>
                     <span className="min-w-0 flex-1">
                       {c.label}
