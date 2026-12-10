@@ -17,6 +17,18 @@ export const POSITION_SHORT: Record<Position, string> = {
 }
 
 // In order of seniority.
+/** Why someone left (asked when they're deactivated). */
+export const LEFT_REASONS = ['quit', 'let_go', 'no_show', 'moved', 'school', 'other'] as const
+export type LeftReason = (typeof LEFT_REASONS)[number]
+export const LEFT_REASON_LABEL: Record<LeftReason, string> = {
+  quit: 'Quit',
+  let_go: 'Let go',
+  no_show: 'Stopped showing up',
+  moved: 'Moved away',
+  school: 'Left for school',
+  other: 'Other',
+}
+
 export const ROLES = ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager', 'manager'] as const
 export type Role = (typeof ROLES)[number]
 export const ROLE_LABEL: Record<Role, string> = {

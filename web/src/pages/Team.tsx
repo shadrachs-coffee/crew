@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ACCESS, ACCESS_LABEL, ROLE_LABEL, ROLES, type Access, type Role } from '../../../shared/constants'
+import { ACCESS, ACCESS_LABEL, LEFT_REASON_LABEL, LEFT_REASONS, ROLE_LABEL, ROLES, type Access, type LeftReason, type Role } from '../../../shared/constants'
 import { fmtDate, fmtMoney, fmtPhone } from '../../../shared/dates'
 import { canRecommendRaise, percentChange } from '../../../shared/rules'
 import { useApp } from '../App'
@@ -205,6 +205,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const review = useAction(() => api(`/team/${p.id}/review`, { body: {} }))
   const pin = useAction(() => api<{ pin: string }>(`/team/${p.id}/pin`, { body: pinInput ? { pin: pinInput } : {} }))
   const setActive = useAction((active: boolean) => api(`/team/${p.id}`, { method: 'PATCH', body: { active } }))
+  const [leaving, setLeaving] = useState(false)
 
   // Recommendation (store managers)
   const recommendBlock = canRecommendRaise(me.user, p)
@@ -216,6 +217,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const editPct = percentChange(p.wageCents, dollarsToCents(wage))
   const managerRoles = ROLES.filter((r) => r !== 'manager')
 
+  if (leaving) return <LeaveModal person={p} onCancel={() => setLeaving(false)} onDone={onClose} />
   return (
     <Modal
       open
@@ -225,7 +227,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
       footer={
         <>
           {p.id !== me.user.id && (
-            <Button className="mr-auto" loading={setActive.isPending} onClick={() => setActive.mutate(!p.active, { onSuccess: () => (toast(p.active ? 'Deactivated.' : 'Reactivated.'), onClose()) })}>
+            <Button className="mr-auto" loading={setActive.isPending} onClick={() => (p.active ? setLeaving(true) : setActive.mutate(true, { onSuccess: () => (toast('Reactivated.'), onClose()) }))}>
               {p.active ? 'Deactivate' : 'Reactivate'}
             </Button>
           )}
@@ -493,6 +495,50 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-3">
         <ErrorNote error={add.error} />
+      </div>
+    </Modal>
+  )
+}
+
+/** Deactivating someone: their last day and why (feeds turnover on the manager report). */
+function LeaveModal({ person: p, onCancel, onDone }: { person: Person; onCancel: () => void; onDone: () => void }) {
+  const [leftDate, setLeftDate] = useState(localToday())
+  const [leftReason, setLeftReason] = useState<LeftReason | ''>('')
+  const [leftNote, setLeftNote] = useState('')
+  const save = useAction(() => api(`/team/${p.id}`, { method: 'PATCH', body: { active: false, leftDate, leftReason, leftNote } }))
+  return (
+    <Modal
+      open
+      onClose={onCancel}
+      title={`${p.name} is leaving`}
+      footer={
+        <>
+          <Button onClick={onCancel}>Cancel</Button>
+          <Button variant="primary" disabled={!leftReason || !leftDate} loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => (toast(`${p.name} deactivated.`), onDone()) })}>
+            Deactivate
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-ink-muted">They won't be able to sign in or be scheduled. Their last day and the reason go into turnover on the regional manager's report.</p>
+        <Field label="Last day">
+          <Input type="date" value={leftDate} max={localToday()} onChange={(e) => setLeftDate(e.target.value)} />
+        </Field>
+        <Field label="Why are they leaving?">
+          <Select value={leftReason} onChange={(e) => setLeftReason(e.target.value as LeftReason)}>
+            <option value="">Choose…</option>
+            {LEFT_REASONS.map((r) => (
+              <option key={r} value={r}>
+                {LEFT_REASON_LABEL[r]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Note (optional)">
+          <Textarea rows={2} value={leftNote} onChange={(e) => setLeftNote(e.target.value)} />
+        </Field>
+        <ErrorNote error={save.error} />
       </div>
     </Modal>
   )

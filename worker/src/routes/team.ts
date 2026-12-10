@@ -19,10 +19,11 @@ import {
   type DB,
 } from '../lib/core'
 import { notify } from '../lib/sms'
-import { ACCESS, ROLES, type Role } from '../../../shared/constants'
+import { ACCESS, LEFT_REASONS, ROLES, type Role } from '../../../shared/constants'
 import { addDays, daysBetween, fmtTimeIn, isValidDate, normalizePhone, todayIn, zonedToUtc } from '../../../shared/dates'
 import { FOLLOW_UP_KIND_LABEL } from '../../../shared/followups'
 import { syncAutoFollowUps } from '../lib/followups'
+import { roleChangeRow, syncStoreManagers } from '../lib/history'
 import {
   canDecideRaise,
   canEditPayAndRole,
@@ -139,6 +140,7 @@ teamRoutes.post('/', async (c) => {
     })
     .returning()
   await audit(db, user, { action: 'create', entity: 'user', entityId: created.id, storeId, after: { ...created, pinHash: undefined } })
+  if (access === 'manager') await syncStoreManagers(db, [storeId])
   return c.json({ id: created.id })
 })
 
@@ -147,7 +149,7 @@ teamRoutes.patch('/:id', async (c) => {
   const user = c.get('user')
   const u = await getPerson(db, intParam(c.req.param('id')))
   requireCanManagePerson(user, u)
-  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string }>>(c)
+  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string; leftDate: string; leftReason: string; leftNote: string }>>(c)
   const settings = await loadSettings(db)
   const patch: Partial<UserRow> = {}
   if (b.firstName !== undefined) patch.firstName = String(b.firstName).trim() || fail(422, 'First name is required.')
@@ -163,9 +165,24 @@ teamRoutes.patch('/:id', async (c) => {
     if (!isValidDate(b.hireDate)) fail(422, 'Invalid hire date.')
     patch.hireDate = b.hireDate
   }
-  if (b.active !== undefined) {
+  if (b.active !== undefined && !!b.active !== u.active) {
     if (u.id === user.id) fail(422, "You can't deactivate yourself.")
     patch.active = !!b.active
+    if (!b.active) {
+      // Last day and reason feed turnover on the manager report.
+      const today = todayIn('America/Chicago')
+      const last = b.leftDate ?? today
+      if (!isValidDate(last) || last > today) fail(422, 'Pick their last day (today or earlier).')
+      if (u.hireDate && last < u.hireDate) fail(422, 'Their last day is before their hire date.')
+      if (!b.leftReason || !(LEFT_REASONS as readonly string[]).includes(b.leftReason)) fail(422, 'Pick why they left.')
+      patch.leftDate = last
+      patch.leftReason = b.leftReason as UserRow['leftReason']
+      patch.leftNote = b.leftNote?.trim() || null
+    } else {
+      patch.leftDate = null
+      patch.leftReason = null
+      patch.leftNote = null
+    }
   }
 
   const payChange = b.role !== undefined && b.role !== u.role || b.wageCents !== undefined && b.wageCents !== u.wageCents
@@ -222,6 +239,8 @@ teamRoutes.patch('/:id', async (c) => {
   const ops: Promise<unknown>[] = []
   if (Object.keys(patch).length) {
     await db.update(schema.users).set(patch).where(eq(schema.users.id, u.id))
+    if (patch.role !== undefined && patch.role !== u.role) await db.insert(schema.roleChanges).values(roleChangeRow(u, u.role, patch.role, user.id))
+    if (patch.access !== undefined || patch.storeId !== undefined || patch.active !== undefined) await syncStoreManagers(db, [u.storeId, patch.storeId])
     const before: Record<string, unknown> = {}
     const after: Record<string, unknown> = {}
     for (const k of Object.keys(patch) as (keyof UserRow)[]) {
@@ -505,6 +524,7 @@ raiseRoutes.post('/:id/decide', async (c) => {
   await db.batch([
     db.update(schema.raiseRequests).set({ status: 'approved', decidedBy: user.id, decidedAt: now, toRole: toRole as Role | null, toWageCents: toWage, decisionNote: b.note?.trim() || null }).where(eq(schema.raiseRequests.id, id)),
     db.update(schema.users).set(userPatch).where(eq(schema.users.id, u.id)),
+    ...(toRole !== u.role ? [db.insert(schema.roleChanges).values(roleChangeRow(u, u.role, toRole, user.id, today))] : []),
     db.insert(schema.auditLog).values(auditRow(user, { action: 'approve', entity: 'raise_request', entityId: id, storeId: req.storeId, before: { status: req.status }, after: { status: 'approved', toRole, toWageCents: toWage } })),
     db.insert(schema.auditLog).values(auditRow(user, { action: 'update', entity: 'user', entityId: u.id, storeId: u.storeId, before: { role: u.role, wageCents: u.wageCents, lastRaiseDate: u.lastRaiseDate }, after: userPatch, reason: `Raise request #${id}` })),
   ])

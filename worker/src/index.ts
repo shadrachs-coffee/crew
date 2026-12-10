@@ -14,6 +14,7 @@ import { payPeriodJob, payPeriodRoutes } from './routes/payperiods'
 import { availabilityRoutes } from './routes/availability'
 import { calendarRoutes } from './routes/calendar'
 import { touchpointRoutes } from './routes/touchpoint'
+import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
 
 const app = new Hono<AppEnv>().basePath('/api')
@@ -59,6 +60,7 @@ app.route('/pay-periods', payPeriodRoutes)
 app.route('/availability', availabilityRoutes)
 app.route('/calendar', calendarRoutes)
 app.route('/touchpoint', touchpointRoutes)
+app.route('/reports', reportRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {

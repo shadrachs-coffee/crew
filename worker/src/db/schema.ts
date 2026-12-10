@@ -39,6 +39,10 @@ export const users = sqliteTable(
     // Name as Touchpoint writes it ("First Last"), when it differs from the Crew name. Used to match timecards.
     touchpointName: text('touchpoint_name'),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    // When someone is deactivated: their last day and why (turnover reporting, shared/managerStats.ts).
+    leftDate: text('left_date'),
+    leftReason: text('left_reason', { enum: ['quit', 'let_go', 'no_show', 'moved', 'school', 'other'] }),
+    leftNote: text('left_note'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [
@@ -428,4 +432,41 @@ export const attendanceFlags = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (t) => [uniqueIndex('attendance_flags_unique').on(t.userId, t.date, t.scheduledAt), index('attendance_flags_user').on(t.userId, t.date)],
+)
+
+// ---- History for the manager report (trainee time, turnover) ----
+
+/** Every job-title change, with the date it took effect. */
+export const roleChanges = sqliteTable(
+  'role_changes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    storeId: integer('store_id').references(() => stores.id),
+    fromRole: text('from_role'),
+    toRole: text('to_role'),
+    date: text('date').notNull(),
+    createdBy: integer('created_by').references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('role_changes_user').on(t.userId), index('role_changes_store_date').on(t.storeId, t.date)],
+)
+
+/** Who was Store Manager of each store, and when. endDate null = still the manager. */
+export const storeManagers = sqliteTable(
+  'store_managers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    startDate: text('start_date').notNull(),
+    endDate: text('end_date'),
+  },
+  (t) => [index('store_managers_store').on(t.storeId)],
 )

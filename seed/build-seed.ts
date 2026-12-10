@@ -6,7 +6,7 @@
 // Re-running replaces everything in the database.
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { addDays, fmtMinutesOfDay, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
+import { addDays, daysBetween, fmtMinutesOfDay, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
 import { DEFAULT_SETTINGS, type Position, type Role } from '../shared/constants'
 import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 
@@ -22,7 +22,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['role_changes', 'store_managers', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -70,7 +70,10 @@ function addPerson(p: Omit<Person, 'id'>, extra: Record<string, unknown> = {}) {
     last_review_date: extra.lastReview ?? null,
     last_raise_date: extra.lastRaise ?? null,
     pin_hash: p.pin && p.storeId ? createHmac('sha256', pepper!).update(`${p.storeId}:${p.pin}`).digest('hex') : null,
-    active: 1,
+    active: extra.leftDate ? 0 : 1,
+    left_date: extra.leftDate ?? null,
+    left_reason: extra.leftReason ?? null,
+    left_note: null,
     created_at: now,
   })
   return person
@@ -272,6 +275,45 @@ for (const s of stores) {
   insert('time_off', { id: toId++, user_id: a.id, store_id: s.id, start_date: addDays(nextWeek, 2), end_date: addDays(nextWeek, 3), type: 'unpaid', note: 'Family trip', status: 'pending', created_by: a.id, created_at: now - 86_400_000, decided_by: null, decided_at: null, decision_note: null })
   insert('time_off', { id: toId++, user_id: b.id, store_id: s.id, start_date: addDays(nextWeek, 9), end_date: addDays(nextWeek, 9), type: 'paid', note: 'Doctor appointment', status: 'pending', created_by: b.id, created_at: now - 3_600_000, decided_by: null, decided_at: null, decision_note: null })
   insert('time_off', { id: toId++, user_id: c.id, store_id: s.id, start_date: addDays(nextWeek, 14), end_date: addDays(nextWeek, 18), type: 'unpaid', note: 'Vacation', status: 'approved', created_by: c.id, created_at: now - 9 * 86_400_000, decided_by: team[0].id, decided_at: now - 8 * 86_400_000, decision_note: null })
+}
+
+// ---- History for the manager report: promotions out of Trainee, people who left, manager changes ----
+{
+  const REASONS = ['quit', 'let_go', 'no_show', 'moved', 'school', 'quit', 'other'] as const
+  const change = (userId: number, storeId: number, from: string, to: string, date: string) =>
+    insert('role_changes', { user_id: userId, store_id: storeId, from_role: from, to_role: to, date, created_by: null, created_at: now })
+  for (const s of stores) {
+    const team = storeTeams.get(s.id)!
+    // Each store promotes Trainees at its own pace (about 3 to 9 weeks).
+    const pace = 21 + ((s.id * 9) % 40)
+    team.forEach((p, i) => {
+      if (i < 2 || p.role === 'trainee' || !p.hire || p.hire < addDays(today, -730)) return
+      change(p.id, s.id, 'trainee', 'barista', addDays(p.hire, pace + ((i * 5) % 15)))
+    })
+    // People who've left in the last year (more at some stores than others).
+    const n = 2 + ((s.id * 7) % 5)
+    for (let k = 0; k < n; k++) {
+      const hire = addDays(today, -(60 + ((s.id * 31 + k * 47) % 300)))
+      const stayed = Math.min(8 + ((s.id * 13 + k * 29) % 200), daysBetween(hire, today) - 1)
+      const asTrainee = stayed < pace
+      const first = FIRST[(nameSeq * 17 + 5) % FIRST.length]
+      const last = LAST[(nameSeq * 13 + Math.floor(nameSeq / LAST.length) * 7 + 11) % LAST.length]
+      nameSeq++
+      const p = addPerson(
+        { first, last, role: asTrainee ? 'trainee' : 'barista', access: 'crew', storeId: s.id, wage: 1150, hire, pin: null },
+        { leftDate: addDays(hire, stayed), leftReason: REASONS[(s.id + k) % REASONS.length] },
+      )
+      if (!asTrainee) change(p.id, s.id, 'trainee', 'barista', addDays(hire, pace))
+    }
+    // Who managed the store when. Conway changed managers 5 months ago.
+    const manager = team[0]
+    if (s.id === 2) {
+      const since = addDays(today, -152)
+      const prev = addPerson({ first: 'Dana', last: 'Whitfield', role: 'manager', access: 'manager', storeId: s.id, wage: 1900, hire: addDays(today, -900), pin: null }, { leftDate: since, leftReason: 'moved' })
+      insert('store_managers', { store_id: s.id, user_id: prev.id, start_date: prev.hire, end_date: since })
+      insert('store_managers', { store_id: s.id, user_id: manager.id, start_date: since, end_date: null })
+    } else insert('store_managers', { store_id: s.id, user_id: manager.id, start_date: manager.hire, end_date: null })
+  }
 }
 
 // ---- Follow-ups and a raise request at each store ----
