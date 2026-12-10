@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseCsv } from '../shared/csv'
 import { analyzeTimecards, parseTouchpointTime, touchpointName, type TimecardAnalysis } from '../shared/touchpoint'
-import { DEFAULT_FOLLOW_UP_RULES as R, lateTrigger, minutesLate, newHireFollowUps, nextRoleCheckin } from '../shared/followups'
+import { DEFAULT_FOLLOW_UP_RULES as R, lateTrigger, minutesLate, newHireFollowUps, nextRoleCheckin, nextTraineeCheckin } from '../shared/followups'
 
 // Made-up people only: real Touchpoint exports must never be committed (the repo is public).
 const HEADER = 'Employee Name,Action,Role ID,Shift ID,Action Time,Shift Start,Shift End'
@@ -81,13 +81,24 @@ describe('automatic follow-ups', () => {
   })
 
   it('new hires get 2-week and 1-month follow-ups during their first month', () => {
-    expect(newHireFollowUps({ role: 'trainee', hireDate: '2026-12-01' }, '2026-12-10', R).map((f) => [f.kind, f.dueDate])).toEqual([
+    expect(newHireFollowUps({ role: 'barista', hireDate: '2026-12-01' }, '2026-12-10', R).map((f) => [f.kind, f.dueDate])).toEqual([
       ['new_hire_2w', '2026-12-15'],
       ['new_hire_1m', '2026-12-31'],
     ])
-    expect(newHireFollowUps({ role: 'barista', hireDate: '2026-12-01' }, '2026-12-10', R)).toHaveLength(2)
+    // Trainees get the repeating trainee check-in instead
+    expect(newHireFollowUps({ role: 'trainee', hireDate: '2026-12-01' }, '2026-12-10', R)).toEqual([])
     expect(newHireFollowUps({ role: 'barista', hireDate: '2026-06-01' }, '2026-12-10', R)).toEqual([])
     expect(newHireFollowUps({ role: 'manager', hireDate: '2026-12-01' }, '2026-12-10', R)).toEqual([])
+  })
+
+  it('Trainees check in every 2 weeks', () => {
+    const t = { role: 'trainee' as const, hireDate: '2026-12-01' }
+    expect(nextTraineeCheckin(t, null, '2026-12-10', R)).toBe('2026-12-15') // 2 weeks after hire
+    expect(nextTraineeCheckin(t, null, '2026-12-01', R)).toBe('2026-12-15') // hired today
+    expect(nextTraineeCheckin({ ...t, hireDate: '2026-11-24' }, null, '2026-12-10', R)).toBe('2026-12-08') // first one just passed: still due
+    expect(nextTraineeCheckin({ ...t, hireDate: '2026-10-05' }, null, '2026-12-10', R)).toBe('2026-12-14') // next 2-week mark
+    expect(nextTraineeCheckin(t, '2026-12-16', '2026-12-16', R)).toBe('2026-12-30') // repeats after the last one
+    expect(nextTraineeCheckin({ ...t, role: 'barista' }, null, '2026-12-10', R)).toBeNull()
   })
 
   it('Animals, Shift Leaders and Assistant Managers check in every 2 months', () => {

@@ -131,7 +131,8 @@ The original tablet design, kept for reference:
   - Show as "due" 14 days ahead
 - Follow-ups: employee, note, due date, done (with an optional outcome note). Managers add their own any time.
 - **Automatic follow-ups** *(decided by Dustin, Dec 10, 2026)*, created for the store manager with a summary of the employee (role, tenure, hours scheduled vs worked, late clock-ins, timecard problems, preferences, earlier follow-ups):
-  - New team members (any role but Manager): 2 weeks and 1 month after the hire date.
+  - Trainees: every 2 weeks (the first 2 weeks after hire; the next is scheduled when one is done).
+  - Other new team members (any role but Manager): 2 weeks and 1 month after the hire date.
   - Animals, Shift Leaders and Assistant Managers: every 2 months (the next is scheduled when one is done).
   - More than 3 late clock-ins (over 5 min after the scheduled start, from Touchpoint timecards) in any 30 days.
   - Timing lives in `settings.followUps` (`shared/followups.ts`).

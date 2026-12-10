@@ -330,8 +330,8 @@ followUpRoutes.post('/:id/done', async (c) => {
   if (f.doneAt) fail(409, 'That follow-up is already done.')
   const outcome = b.outcome?.trim() || null
   await db.update(schema.followUps).set({ doneAt: Date.now(), doneBy: user.id, outcome }).where(eq(schema.followUps.id, id))
-  // A finished 2-month check-in schedules the next one.
-  if (f.kind === 'role_checkin') await syncAutoFollowUps(db, [f.storeId])
+  // A finished repeating check-in (Trainee 2 weeks, role 2 months) schedules the next one.
+  if (f.kind === 'role_checkin' || f.kind === 'trainee_checkin') await syncAutoFollowUps(db, [f.storeId])
   return c.json({ ok: true })
 })
 

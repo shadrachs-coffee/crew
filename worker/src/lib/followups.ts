@@ -2,7 +2,7 @@
 import { and, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { loadSettings, type DB } from './core'
-import { lateFollowUpNote, lateTrigger, minutesLate, newHireFollowUps, nextRoleCheckin, type FollowUpKind } from '../../../shared/followups'
+import { lateFollowUpNote, lateTrigger, minutesLate, newHireFollowUps, nextRoleCheckin, nextTraineeCheckin, type FollowUpKind } from '../../../shared/followups'
 import { addDays, mondayOf, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
 
 /**
@@ -46,6 +46,7 @@ export async function checkLateClockIns(db: DB, storeId: number, from: string, t
 /**
  * Creates any automatic follow-ups that are due to exist for the given stores:
  *  - new team members: 2 weeks and 1 month after their hire date
+ *  - Trainees: every 2 weeks
  *  - Animals, Shift Leaders, Assistant Managers: every 2 months
  *  - anyone with more than 3 late clock-ins in 30 days
  * Safe to run any number of times; it never creates the same follow-up twice.
@@ -82,6 +83,16 @@ export async function syncAutoFollowUps(db: DB, storeIds?: number[]) {
     const base = { userId: p.id, storeId: p.storeId!, createdBy: null, createdAt: now }
 
     for (const f of newHireFollowUps(p, today, r)) if (!has(f.kind)) add.push({ ...base, kind: f.kind, note: f.note, dueDate: f.dueDate })
+
+    const lastDoneDate = (fs: typeof mine) => {
+      const d = fs.find((f) => f.doneAt != null)
+      return d ? utcToZoned(d.doneAt!, tz.get(p.storeId!)!).date : null
+    }
+    const trainee = mine.filter((f) => f.kind === 'trainee_checkin')
+    if (!trainee.some((f) => f.doneAt == null)) {
+      const due = nextTraineeCheckin(p, lastDoneDate(trainee), today, r)
+      if (due) add.push({ ...base, kind: 'trainee_checkin', note: 'Two-week Trainee check-in: training progress, positions learned, questions.', dueDate: due })
+    }
 
     const checkins = mine.filter((f) => f.kind === 'role_checkin')
     if (!checkins.some((f) => f.doneAt == null)) {

@@ -182,8 +182,8 @@ export const followUps = sqliteTable('follow_ups', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('user_id').notNull().references(() => users.id),
   storeId: integer('store_id').notNull().references(() => stores.id),
-  // manual, or created automatically: new_hire_2w, new_hire_1m, role_checkin, late (shared/followups.ts)
-  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'role_checkin', 'late'] }).notNull().default('manual'),
+  // manual, or created automatically: new_hire_2w, new_hire_1m, trainee_checkin, role_checkin, late (shared/followups.ts)
+  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'trainee_checkin', 'role_checkin', 'late'] }).notNull().default('manual'),
   note: text('note').notNull(),
   dueDate: text('due_date').notNull(),
   triggerDate: text('trigger_date'), // late: the date of the late clock-in that triggered it

@@ -12,6 +12,7 @@ const KIND_STATUS: Record<FollowUpKind, Status> = {
   manual: 'neutral',
   new_hire_2w: 'info',
   new_hire_1m: 'info',
+  trainee_checkin: 'info',
   role_checkin: 'success',
   late: 'pending',
 }
@@ -99,7 +100,8 @@ export function FollowUpsTab({ storeId, people, openId }: { storeId: number; peo
         <div className="rounded-xl border border-line bg-surface p-4 text-sm text-ink-muted">
           <Eyebrow className="mb-2">Added automatically</Eyebrow>
           <ul className="flex list-disc flex-col gap-1 pl-4">
-            <li>New team members: 2 weeks and 1 month after their hire date.</li>
+            <li>Trainees: every 2 weeks.</li>
+            <li>Other new team members: 2 weeks and 1 month after their hire date.</li>
             <li>Animals, Shift Leaders and Assistant Managers: every 2 months.</li>
             <li>More than 3 late clock-ins (over 5 min) in 30 days, from Touchpoint timecards.</li>
           </ul>
@@ -126,6 +128,7 @@ interface Summary {
   history: { id: number; kind: FollowUpKind; label: string; note: string; dueDate: string; doneAt: number | null; outcome: string | null; doneBy: string | null }[]
 }
 
+const shifts = (n: number) => `${n} shift${n === 1 ? '' : 's'}`
 const hrs = (m: number) => `${Math.round(m / 6) / 10} hrs`
 const tenure = (days: number) => (days < 60 ? `${days} days` : days < 730 ? `${Math.round(days / 30.4)} months` : `${Math.round((days / 365) * 10) / 10} years`)
 
@@ -175,9 +178,9 @@ export function FollowUpModal({ id, onClose }: { id: number; onClose: () => void
           <section>
             <Eyebrow className="mb-2">Hours, last 4 weeks</Eyebrow>
             <div className="grid gap-3 sm:grid-cols-3">
-              <Fact label="Scheduled" value={`${hrs(s.hours.scheduledMinutes)} · ${s.hours.shiftsScheduled} shifts`} />
-              <Fact label="On the clock" value={`${hrs(s.hours.workedMinutes)} · ${s.hours.shiftsWorked} shifts${s.hours.missingClockOuts ? ` + ${s.hours.missingClockOuts} missing clock-out` : ''}`} />
-              <Fact label="Coming up" value={`${s.hours.upcomingShifts} shifts in the next 2 weeks`} />
+              <Fact label="Scheduled" value={`${hrs(s.hours.scheduledMinutes)} · ${shifts(s.hours.shiftsScheduled)}`} />
+              <Fact label="On the clock" value={`${hrs(s.hours.workedMinutes)} · ${shifts(s.hours.shiftsWorked)}${s.hours.missingClockOuts ? ` + ${s.hours.missingClockOuts} missing clock-out` : ''}`} />
+              <Fact label="Coming up" value={`${shifts(s.hours.upcomingShifts)} in the next 2 weeks`} />
             </div>
           </section>
 

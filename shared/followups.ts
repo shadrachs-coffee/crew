@@ -2,12 +2,13 @@
 import type { Role } from './constants'
 import { addDays, daysBetween, fmtDate } from './dates'
 
-export type FollowUpKind = 'manual' | 'new_hire_2w' | 'new_hire_1m' | 'role_checkin' | 'late'
+export type FollowUpKind = 'manual' | 'new_hire_2w' | 'new_hire_1m' | 'trainee_checkin' | 'role_checkin' | 'late'
 
 export const FOLLOW_UP_KIND_LABEL: Record<FollowUpKind, string> = {
   manual: 'Follow-up',
   new_hire_2w: 'New hire · 2 weeks',
   new_hire_1m: 'New hire · 1 month',
+  trainee_checkin: 'Trainee · 2 weeks',
   role_checkin: '2-month check-in',
   late: 'Late clock-ins',
 }
@@ -15,6 +16,7 @@ export const FOLLOW_UP_KIND_LABEL: Record<FollowUpKind, string> = {
 export interface FollowUpRules {
   newHire2wDays: number // 14
   newHire1mDays: number // 30
+  traineeCheckinDays: number // 14: Trainees, repeating while they're a Trainee
   roleCheckinDays: number // 60: Animals, Shift Leaders, Assistant Managers, repeating
   roleCheckinRoles: Role[]
   lateCount: number // 4: "more than 3 times"
@@ -26,6 +28,7 @@ export interface FollowUpRules {
 export const DEFAULT_FOLLOW_UP_RULES: FollowUpRules = {
   newHire2wDays: 14,
   newHire1mDays: 30,
+  traineeCheckinDays: 14,
   roleCheckinDays: 60,
   roleCheckinRoles: ['animal', 'shift_leader', 'assistant_manager'],
   lateCount: 4,
@@ -40,15 +43,29 @@ export function minutesLate(scheduledStartMs: number, clockInMs: number, graceMi
   return late > graceMinutes ? late : 0
 }
 
-/** New team members (any role but Manager) get a 2-week and a 1-month follow-up from their hire date. */
+/** New team members (any role but Trainee or Manager) get a 2-week and a 1-month follow-up from their hire date. Trainees get the repeating trainee check-in instead. */
 export function newHireFollowUps(person: { role: Role | null; hireDate: string | null }, today: string, r: FollowUpRules): { kind: FollowUpKind; dueDate: string; note: string }[] {
-  if (!person.hireDate || person.role === 'manager') return []
+  if (!person.hireDate || person.role === 'manager' || person.role === 'trainee') return []
   // Only people still in their first month. People hired long ago aren't "new".
   if (daysBetween(person.hireDate, today) > r.newHire1mDays) return []
   return [
     { kind: 'new_hire_2w', dueDate: addDays(person.hireDate, r.newHire2wDays), note: 'Two-week check-in with a new team member.' },
     { kind: 'new_hire_1m', dueDate: addDays(person.hireDate, r.newHire1mDays), note: 'One-month check-in with a new team member.' },
   ]
+}
+
+/**
+ * Next 2-week check-in for a Trainee. Repeats: due traineeCheckinDays after the last one was done.
+ * The first is due 2 weeks after hire (even if that's just passed, for anyone hired in the last 4 weeks).
+ * Trainees hired longer ago with no check-ins yet start at the next 2-week mark from their hire date.
+ */
+export function nextTraineeCheckin(person: { role: Role | null; hireDate: string | null }, lastDone: string | null, today: string, r: FollowUpRules): string | null {
+  if (person.role !== 'trainee') return null
+  if (lastDone) return addDays(lastDone, r.traineeCheckinDays)
+  const start = person.hireDate ?? today
+  if (daysBetween(start, today) <= r.traineeCheckinDays * 2) return addDays(start, r.traineeCheckinDays)
+  const passed = Math.max(0, daysBetween(start, today))
+  return addDays(start, Math.max(1, Math.ceil(passed / r.traineeCheckinDays)) * r.traineeCheckinDays)
 }
 
 /**
