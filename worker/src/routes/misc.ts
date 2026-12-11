@@ -262,7 +262,11 @@ dashboardRoutes.get('/regional', async (c) => {
 
 export const adminRoutes = new Hono<AppEnv>()
 
-adminRoutes.get('/settings', async (c) => c.json({ settings: await loadSettings(c.get('db')), defaults: DEFAULT_SETTINGS }))
+// Rules and the audit log are for Regional Managers and Admins (only Admins change rules).
+adminRoutes.get('/settings', async (c) => {
+  requireAccess(c.get('user'), 'admin', 'regional')
+  return c.json({ settings: await loadSettings(c.get('db')), defaults: DEFAULT_SETTINGS })
+})
 
 adminRoutes.put('/settings', async (c) => {
   const db = c.get('db')
@@ -320,7 +324,7 @@ adminRoutes.patch('/stores/:id', async (c) => {
 adminRoutes.get('/audit', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
-  requireAccess(user, 'admin', 'regional', 'manager')
+  requireAccess(user, 'admin', 'regional')
   const ids = await myManagedStoreIds(db, user)
   const storeId = c.req.query('storeId')
   const where = storeId ? (requireManager(user, Number(storeId)), eq(schema.auditLog.storeId, Number(storeId))) : user.access === 'admin' ? undefined : inArray(schema.auditLog.storeId, ids)
