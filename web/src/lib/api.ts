@@ -86,6 +86,7 @@ export interface Shift {
   endsAt: number
   segments: Segment[]
   note: string | null
+  source?: 'manual' | 'auto'
 }
 
 export interface SchedulePayload {

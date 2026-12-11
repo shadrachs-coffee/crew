@@ -26,16 +26,17 @@ export function shiftOut(s: ShiftRow, tz: string) {
     endsAt: s.endsAt,
     segments: s.segments,
     note: s.note,
+    source: s.source,
   }
 }
 
-function weekParam(w: string | undefined): string {
+export function weekParam(w: string | undefined): string {
   if (!isValidDate(w)) fail(400, 'Invalid week.')
   return mondayOf(w)
 }
 
 /** Records an edit to a week: "edited since publishing", the edit count and active build time (docs/schedule-deadlines.md §2). */
-async function markEdited(db: DB, storeId: number, date: string, now = Date.now()) {
+export async function markEdited(db: DB, storeId: number, date: string, now = Date.now()) {
   const ws = mondayOf(date)
   const wk = await db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, ws)) })
   const add = buildMinutesFor(wk?.lastEditAt ?? null, now)
@@ -253,7 +254,7 @@ scheduleRoutes.put('/shifts/:id', async (c) => {
   if (errors.length) return c.json({ error: errors[0], errors }, 422)
   const [row] = await db
     .update(schema.shifts)
-    .set({ userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note })
+    .set({ userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, source: 'manual' })
     .where(eq(schema.shifts.id, id))
     .returning()
   await markEdited(db, store.id, existing.date)

@@ -53,6 +53,7 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 - [x] Schedule fits the screen: all six days without sideways scrolling on 1024 px and wider, day headers pinned while scrolling, full width with the side menu shrunk to icons, one-line deadline notices
 - [x] Side menu can be collapsed or expanded on any page, remembered per device (Schedule starts collapsed). New pattern beyond the design system's fixed 17rem sidebar: **needs Robby's OK**
 - [x] Shop layout (Store settings → Shop layout): each shop picks one or two drive-thru windows and hot bars (Left and Right) and which of Middle, Line Buster and Floater it uses; the schedule offers only those positions (`shop-layout.md`). Migration 0013
+- [x] Auto-schedule (`auto-schedule.md`): per-store on/off and Rules on the Schedule page, **Generate this week** (fill the gaps or replace), Draft ready summary with Undo, Auto marker on shifts. Store managers can change their own store's rules. Openers start 30 min before opening and closers stay 30 min after closing (adjustable). Works from availability, time off, preferences, store hours, promos and the shop layout; skill scores, busy days and the labor target wait for Touchpoint sales. Migration 0014. Demo: on at Caraway Road
 
 ### Specs still waiting for Robby's OK on scope
 | Spec | What it is | Built? |
@@ -64,7 +65,7 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 | `docs/manager-admin-time.md` | Managers' time away from the shop | On `dustin-1210` (4 open questions use defaults) |
 | `docs/shop-report.md` | Regional scorecard | On `dustin-1210` |
 | `docs/touchpoint-import.md` | Touchpoint reports | Timecards on `dustin-1210`; sales next |
-| `docs/auto-schedule.md` | Draft-week generator | Not started; needs Robby's OK |
+| `docs/auto-schedule.md` | Draft-week generator | Built on `dustin-1211` (Dustin asked Dec 11); confirm with Robby. Sales-based parts wait for Touchpoint |
 
 ---
 
@@ -141,4 +142,5 @@ These are CLAUDE.md open questions that block launch, not features:
 | Dec 10, 2026 | Schedule deadlines: every store publishes each week by Saturday 7 PM, 9 days before it starts; a late week is logged and reported, with no text to the regional (the store manager still gets a reminder 24 hours before); publishing is never blocked | Dustin | schedule-deadlines.md, CLAUDE.md feature 3 |
 | Dec 10, 2026 | Promo days: admins can pick any stores; promos can be edited (managers get an "updated" alert); optional rush window and extra-staff fields; no texts to crew; past and removed promos are kept | Dustin | promos.md, CLAUDE.md feature 12 |
 | Dec 11, 2026 | Shop layout: each shop sets one or two drive-thru windows and hot bars (Left and Right, set separately) and which of Middle, Line Buster and Floater it uses; store managers, regionals and admins can change it; the schedule offers only those positions; Left and Right share their base color and preferences; existing shifts keep old positions until edited | Dustin | shop-layout.md, CLAUDE.md feature 3 |
+| Dec 11, 2026 | Build auto-schedule now (moved up from Later ideas). Store managers can change their own store's auto-schedule rules (regionals and admins too); openers start 30 min before opening and closers stay 30 min after closing, adjustable per store; no texts and nothing published by it | Dustin (confirm with Robby) | auto-schedule.md, CLAUDE.md |
 | Dec 11, 2026 | Store settings: store managers see only Shop layout. Time clock tablets, payroll export, import, rules and the audit log are for Regional Managers and Admins (checked on the server too); store managers keep timesheets. HQ's payroll export is unchanged (admins and the HQ approver) | Dustin | ROADMAP |

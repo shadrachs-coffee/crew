@@ -15,6 +15,7 @@ import { Link } from 'wouter'
 import { promosOn } from '../../../shared/promos'
 import { PromoHeaderBadge } from './Promos'
 import { DeadlineBanner } from '../ui/DeadlineBanner'
+import { AutoScheduleBar } from './AutoSchedule'
 
 
 /** Promo-day columns are tinted with the brand red (docs/promos.md §2). */
@@ -116,6 +117,7 @@ export function SchedulePage() {
         </div>
       ) : null}
       <DeadlineBanner storeId={store.id} currentWeek={week} compact />
+      <AutoScheduleBar data={d} week={week} />
       {d.unreadAlerts > 0 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-line bg-surface px-3 py-2 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
           <span>
@@ -293,11 +295,14 @@ function ShiftChip({ shift, unavailable, onClick }: { shift: Shift; unavailable?
     <button
       type="button"
       onClick={onClick}
-      title={`${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}`}
+      title={`${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}${shift.source === 'auto' ? ` · Auto${shift.note ? `: ${shift.note}` : ''}` : ''}`}
       className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-line bg-bg px-1 py-1.5 text-left xl:px-1.5 transition-[background-color,border-color] duration-150 hover:border-line-strong hover:bg-hover"
     >
-      <span className="truncate whitespace-nowrap text-[12px] font-medium leading-tight tabular-nums tracking-tight xl:text-[12.5px]">
-        {fmtMinutesOfDay(shift.startMin, true)}–{fmtMinutesOfDay(shift.endMin, true)}
+      <span className="flex items-center gap-1">
+        <span className="truncate whitespace-nowrap text-[12px] font-medium leading-tight tabular-nums tracking-tight xl:text-[12.5px]">
+          {fmtMinutesOfDay(shift.startMin, true)}–{fmtMinutesOfDay(shift.endMin, true)}
+        </span>
+        {shift.source === 'auto' && <Icon name="wand" className="ml-auto h-3 w-3 shrink-0 text-faint" />}
       </span>
       <SegmentBar segments={shift.segments} />
       <span className="truncate text-[11.5px] leading-tight text-muted">{hybrid ? shift.segments.map((s) => POSITION_SHORT[s.position]).join(' → ') : POSITION_LABEL[shift.segments[0]?.position]}</span>

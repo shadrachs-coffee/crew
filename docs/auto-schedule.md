@@ -1,6 +1,10 @@
 # Auto-schedule (draft week generator)
 
-**Status:** built and working in the prototype, proposed by Dustin Laster, December 2026. CLAUDE.md lists auto-suggested schedules under **Later ideas (don't build yet)**. Robby needs to confirm before this moves into a build phase.
+**Status:** built on `dustin-1211` (Dec 11, 2026) at Dustin's request; confirm with Robby. Code: `shared/autoSchedule.ts` (generator, rules, weights), `worker/src/routes/autoSchedule.ts` (API), `web/src/pages/AutoSchedule.tsx` (bar, Rules, Generate, Draft ready). Migration 0014 adds `auto_schedule_settings`, `auto_schedule_runs` and `shifts.source`.
+
+**Decided by Dustin, Dec 11, 2026:** store managers can change their own store's rules (regionals and admins too). Openers start **30 minutes before opening** and closers stay **30 minutes after closing** (rule *Prep and cleanup time*, 0–60 min).
+
+**Not built yet (needs Touchpoint sales):** report-card skill scores (everyone gets the fallback score), busy-day Floaters, picking the busier midday station (Hot Bar is used), the labor % target (shown disabled), manager float shifts on the busiest days, and leader rotation swaps. Undo removes everything the latest run made and puts back what it replaced; only the latest run for a week can be undone.
 **Source:** the prototype's Schedule page (`reference/Crew Scheduler.html`: the auto-schedule bar, the **Rules** dialog, and **Generate this week**). Use it for behavior only. Don't copy its code.
 **Still being tuned:** the rules and weights below are a starting point. Dustin is fine-tuning hard rules and weighted preferences next.
 

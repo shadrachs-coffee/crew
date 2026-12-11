@@ -207,7 +207,9 @@ Reviews, raise-eligibility tracking, follow-ups, raise & promotion approvals.
 **Phase 4: Performance**
 Touchpoint import, report cards, insights, regional overview.
 
-**Later ideas (don't build yet):** auto-suggested schedules from report cards and heat map (the prototype's working version is specced in **`docs/auto-schedule.md`**; Dustin wants to move it up, pending Robby's OK); labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
+**Auto-schedule** *(built Dec 11, 2026 at Dustin's request; confirm with Robby)*: draft-week generator on the Schedule page, spec **`docs/auto-schedule.md`**, rules in `shared/autoSchedule.ts`. Store managers, regionals and admins can run it and change their store's rules. Report-card skill scores, busy days and the labor target are wired in once Touchpoint sales exist.
+
+**Later ideas (don't build yet):** labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
 
 ---
 
