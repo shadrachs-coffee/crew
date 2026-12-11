@@ -5,14 +5,16 @@ import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
 import { downloadUrl, localToday } from '../lib/util'
+import { ShopLayoutPanel } from './ShopLayout'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
-type Tab = 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'audit' | 'texts'
+type Tab = 'layout' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'audit' | 'texts'
 
 export function SettingsPage() {
   const { me, store, isOverseer } = useApp()
   const admin = me.user.access === 'admin'
   const tabs: { value: Tab; label: string }[] = [
+    ...(store?.kind !== 'hq' ? [{ value: 'layout' as Tab, label: 'Shop layout' }] : []),
     { value: 'tablets', label: 'Time clock tablets' },
     { value: 'payroll', label: 'Payroll export' },
     ...(isOverseer ? [{ value: 'import' as Tab, label: 'Import' }] : []),
@@ -21,7 +23,11 @@ export function SettingsPage() {
     { value: 'audit', label: 'Audit log' },
     ...(admin ? [{ value: 'texts' as Tab, label: 'Text log' }] : []),
   ]
-  const [tab, setTab] = useState<Tab>('tablets')
+  // ?tab=layout opens a tab directly (the Schedule page links to Shop layout).
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab') as Tab | null
+    return t && tabs.some((x) => x.value === t) ? t : tabs[0].value
+  })
   if (!store) return null
   return (
     <div className="animate-fade-in">
@@ -29,6 +35,7 @@ export function SettingsPage() {
       <div className="-mx-4 mb-5 overflow-x-auto px-4">
         <Segmented value={tab} onChange={setTab} options={tabs} />
       </div>
+      {tab === 'layout' && store.kind !== 'hq' && <ShopLayoutPanel store={store} />}
       {tab === 'tablets' && <Tablets store={store} />}
       {tab === 'payroll' && <Payroll store={store} />}
       {tab === 'import' && isOverseer && <ImportTeam store={store} />}

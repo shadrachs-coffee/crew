@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
-import { POSITION_LABEL, POSITION_SHORT, type Position } from '../../../shared/constants'
+import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, POSITIONS, type ShiftPosition } from '../../../shared/constants'
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ')
@@ -199,12 +199,15 @@ export function CountBadge({ n }: { n: number }) {
 // Positions
 // ---------------------------------------------------------------------------
 
+/** Left/Right positions share their base position's color (Left Window = Window). */
+const baseOf = (p: string) => POSITION_BASE[p as ShiftPosition] ?? p
+
 export function posColor(p: string) {
-  return `var(--pos-${p.replace('_', '-')})`
+  return `var(--pos-${baseOf(p).replace('_', '-')})`
 }
 
 export function PositionSwatch({ position, className = 'h-2.5 w-2.5 rounded-[3px]' }: { position: string; className?: string }) {
-  return <span className={cx('inline-block shrink-0', className, `pos-${position}-fill`)} style={{ background: posColor(position) }} />
+  return <span className={cx('inline-block shrink-0', className, `pos-${baseOf(position)}-fill`)} style={{ background: posColor(position) }} />
 }
 
 /** A thin bar split by segment length: one color for a regular shift, several for a hybrid. */
@@ -213,16 +216,17 @@ export function SegmentBar({ segments, className = 'h-1.5' }: { segments: { posi
   return (
     <div className={cx('flex w-full gap-px overflow-hidden rounded-full', className)}>
       {segments.map((s, i) => (
-        <span key={i} className={cx('h-full', `pos-${s.position}-fill`)} style={{ width: `${(s.minutes / total) * 100}%`, background: posColor(s.position) }} title={`${POSITION_LABEL[s.position as Position]} ${Math.round(s.minutes / 6) / 10}h`} />
+        <span key={i} className={cx('h-full', `pos-${baseOf(s.position)}-fill`)} style={{ width: `${(s.minutes / total) * 100}%`, background: posColor(s.position) }} title={`${POSITION_LABEL[s.position as ShiftPosition] ?? s.position} ${Math.round(s.minutes / 6) / 10}h`} />
       ))}
     </div>
   )
 }
 
-export function PositionLegend() {
+/** Key for position colors. `positions` defaults to the five base positions. */
+export function PositionLegend({ positions = POSITIONS }: { positions?: readonly ShiftPosition[] }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-muted">
-      {(Object.keys(POSITION_LABEL) as Position[]).map((p) => (
+      {positions.map((p) => (
         <span key={p} className="inline-flex items-center gap-1.5">
           <PositionSwatch position={p} />
           {POSITION_LABEL[p]} <span className="text-faint">{POSITION_SHORT[p]}</span>

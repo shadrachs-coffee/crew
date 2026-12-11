@@ -17,6 +17,8 @@ export const stores = sqliteTable('stores', {
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   // 'hq' is Headquarters: no schedule, tablet or regional; its people clock in from their own devices.
   kind: text('kind', { enum: ['store', 'hq'] }).notNull().default('store'),
+  // Shop layout (one or two drive-thru lanes, which other positions are used). Null = default. shared/shopLayout.ts
+  layout: text('layout', { mode: 'json' }).$type<import('../../../shared/shopLayout').ShopLayout>(),
 })
 
 export const users = sqliteTable(

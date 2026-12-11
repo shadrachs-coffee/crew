@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
-import type { Access, Position, PunchType, Role, Settings } from '../../../shared/constants'
+import type { Access, PunchType, Role, Settings, ShiftPosition } from '../../../shared/constants'
+import type { ShopLayout } from '../../../shared/shopLayout'
 import type { Availability, Preferences } from '../../../shared/availability'
 import type { DayHours, HoursLimits } from '../../../shared/calendar'
 import type { Promo } from '../../../shared/promos'
@@ -56,6 +57,7 @@ export interface Store {
   saturdayOpen: number
   saturdayClose: number
   kind?: 'store' | 'hq'
+  layout?: ShopLayout | null
 }
 
 export interface Me {
@@ -69,7 +71,7 @@ export interface Me {
 }
 
 export interface Segment {
-  position: Position
+  position: ShiftPosition
   minutes: number
 }
 
@@ -88,6 +90,8 @@ export interface Shift {
 
 export interface SchedulePayload {
   store: Store
+  /** The positions this shop schedules (its shop layout), in display order. */
+  positions: ShiftPosition[]
   week: string
   days: string[]
   today: string

@@ -5,6 +5,7 @@ import { audit, body, displayName, fail, intParam, loadSettings, requireManager,
 import { notify } from '../lib/sms'
 import { addDays, fmtWeek, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { lastSchedulableDate, validateShift, type Segment } from '../../../shared/rules'
+import { layoutPositions, positionsOutsideLayout, shopLayout, validateLayout, type ShopLayout } from '../../../shared/shopLayout'
 import { storeAvailability } from './availability'
 import { calendarDays, unreadAlertCount } from './calendar'
 import { promosFor } from '../lib/promos'
@@ -76,6 +77,7 @@ async function checkShift(db: DB, store: Store, input: { userId: number; date: s
     day: (await calendarDays(db, store.id, [input.date]))[input.date],
     today: todayIn(store.timezone),
     settings,
+    positions: layoutPositions(shopLayout(store.layout)),
   })
   return { errors, startsAt, endsAt }
 }
@@ -114,6 +116,7 @@ scheduleRoutes.get('/', async (c) => {
     hoursLimits: { minutesBeforeOpen: settings.scheduling.minutesBeforeOpen, minutesAfterClose: settings.scheduling.minutesAfterClose },
     unreadAlerts,
     store,
+    positions: layoutPositions(shopLayout(store.layout)),
     week,
     days,
     today,
@@ -129,6 +132,47 @@ scheduleRoutes.get('/', async (c) => {
     shifts: shifts.map((s) => shiftOut(s, store.timezone)),
     timeOff: timeOff.map((t) => ({ id: t.id, userId: t.userId, startDate: t.startDate, endDate: t.endDate, status: t.status, type: t.type })),
   })
+})
+
+// ---------------------------------------------------------------------------
+// Shop layout: which positions this shop schedules (shared/shopLayout.ts)
+// ---------------------------------------------------------------------------
+
+/** Upcoming shifts (today on) grouped by position, to warn before a layout drops a position still in use. */
+async function upcomingPositionUse(db: DB, store: Store) {
+  const rows = await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, store.id), gte(schema.shifts.date, todayIn(store.timezone))))
+  const use: Record<string, number> = {}
+  for (const r of rows) for (const p of new Set(r.segments.map((x) => x.position))) use[p] = (use[p] ?? 0) + 1
+  return use
+}
+
+scheduleRoutes.get('/layout', async (c) => {
+  const db = c.get('db')
+  const storeId = intParam(c.req.query('storeId'), 'store')
+  requireManager(c.get('user'), storeId)
+  const store = await storeById(db, storeId)
+  if (store.kind !== 'store') fail(404, 'Headquarters has no schedule.')
+  const layout = shopLayout(store.layout)
+  return c.json({ layout, positions: layoutPositions(layout), upcoming: await upcomingPositionUse(db, store), isDefault: store.layout == null })
+})
+
+/** Store managers (their store), regionals (their stores) and admins set the shop layout. */
+scheduleRoutes.put('/layout', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ storeId: number; layout: ShopLayout }>(c)
+  const storeId = intParam(String(b.storeId), 'store')
+  requireManager(user, storeId)
+  const store = await storeById(db, storeId)
+  if (store.kind !== 'store') fail(404, 'Headquarters has no schedule.')
+  const errors = validateLayout(b.layout)
+  if (errors.length) fail(422, errors[0])
+  const before = shopLayout(store.layout)
+  const after = shopLayout(b.layout)
+  await db.update(schema.stores).set({ layout: after }).where(eq(schema.stores.id, store.id))
+  await audit(db, user, { action: 'layout', entity: 'store', entityId: store.id, storeId: store.id, before, after })
+  const upcoming = await upcomingPositionUse(db, store)
+  return c.json({ layout: after, positions: layoutPositions(after), outside: positionsOutsideLayout(after, Object.keys(upcoming)) })
 })
 
 /** The store's publishing deadline banner: overdue weeks and the next one due. */

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { POSITION_LABEL, POSITION_SHORT, POSITIONS, ROLE_LABEL, ROLES, type Position, type Role } from '../../../shared/constants'
+import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT_POSITIONS, type Role, type ShiftPosition } from '../../../shared/constants'
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
 import { coverage, shiftMinutes } from '../../../shared/rules'
 import { useApp } from '../App'
@@ -53,6 +53,10 @@ export function SchedulePage() {
       : day === d.today
         ? { backgroundImage: 'linear-gradient(color-mix(in srgb, var(--bg-sunken) 60%, transparent), color-mix(in srgb, var(--bg-sunken) 60%, transparent))' }
         : undefined
+  // The shop's positions, plus any older ones still on this week's shifts (e.g. after the layout changed).
+  const usedThisWeek = new Set(d.shifts.flatMap((s) => s.segments.map((x) => x.position)))
+  const shownPositions = [...d.positions, ...SHIFT_POSITIONS.filter((p) => !d.positions.includes(p) && usedThisWeek.has(p))]
+  const uncoveredDays = d.days.some((day) => !d.dayHours[day]?.closed && d.positions.some((p) => !cov.get(day)?.[p]))
   const offOn = (userId: number, date: string) => d.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
 
   return (
@@ -216,12 +220,13 @@ export function SchedulePage() {
                 return (
                   <td key={day} className="px-1.5 py-2 align-top">
                     <div className="flex flex-col gap-0.5">
-                      {POSITIONS.map((pos) => {
+                      {shownPositions.map((pos) => {
                         const n = c[pos] ?? 0
+                        const needed = d.positions.includes(pos) && !d.dayHours[day]?.closed
                         return (
-                          <div key={pos} className={cx('flex items-center gap-1.5 text-[12px] tabular-nums', n === 0 ? 'font-medium text-accent' : 'text-muted')}>
+                          <div key={pos} className={cx('flex items-center gap-1.5 whitespace-nowrap text-[12px] tabular-nums', n === 0 && needed ? 'font-medium text-accent' : 'text-muted')}>
                             <PositionSwatch position={pos} className="h-2 w-2 rounded-[2px]" />
-                            <span className="w-7">{POSITION_SHORT[pos]}</span>
+                            <span className="w-10">{POSITION_SHORT[pos]}</span>
                             <span>{n === 0 ? 'none' : n}</span>
                           </div>
                         )
@@ -235,8 +240,11 @@ export function SchedulePage() {
           </tfoot>
         </table>
       </div>
-      <div className="mt-3">
-        <PositionLegend />
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <PositionLegend positions={shownPositions} />
+        <Link href="/settings?tab=layout" className="text-[12.5px] font-medium text-accent hover:underline">
+          Change shop layout
+        </Link>
       </div>
 
       {editing && <ShiftModal data={d} init={editing} onClose={() => setEditing(null)} />}
@@ -272,7 +280,7 @@ export function SchedulePage() {
         }
       >
         <p className="text-[13.5px] text-muted">Everyone scheduled for {fmtWeek(week)} can see their shifts and gets a text.</p>
-        {[...cov.entries()].some(([, c]) => Object.values(c).some((n) => n === 0)) && <p className="mt-3 text-[13px] text-accent">Some days have positions with nobody on them.</p>}
+        {uncoveredDays && <p className="mt-3 text-[13px] text-accent">Some days have positions with nobody on them.</p>}
       </Modal>
     </div>
   )
@@ -309,9 +317,12 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   const initialOpen = data.dayHours[s?.date ?? init.date ?? data.days[0]]?.open ?? 6 * 60
   const [start, setStart] = useState(toTimeInput(s?.startMin ?? initialOpen - 30))
   const [end, setEnd] = useState(toTimeInput(s?.endMin ?? initialOpen + 7 * 60 + 30))
-  const [segs, setSegs] = useState<{ position: Position; hours: string }[]>(
-    s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: 'window', hours: '' }],
+  const [segs, setSegs] = useState<{ position: ShiftPosition; hours: string }[]>(
+    s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: data.positions[0], hours: '' }],
   )
+  // Only the shop's positions, plus one an existing shift still uses (so it shows; saving asks for a new one).
+  const options = (current: ShiftPosition) => (data.positions.includes(current) ? data.positions : [...data.positions, current])
+  const nextPosition = () => data.positions.find((p) => !segs.some((x) => x.position === p)) ?? data.positions[0]
   const [note, setNote] = useState(s?.note ?? '')
   const startMin = fromTimeInput(start)
   const endMin = fromTimeInput(end)
@@ -341,7 +352,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   const day = data.dayHours[date]
   const hoursWarning = total > 0 && day ? storeHoursWarning(day, startMin, endMin, data.hoursLimits) : null
   const warnings = [...(total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []), ...(hoursWarning ? [hoursWarning] : [])]
-  const avoided = prefs ? segments.filter((x) => prefs.positions[x.position] === 'avoid').map((x) => POSITION_LABEL[x.position]) : []
+  const avoided = prefs ? segments.filter((x) => prefs.positions[POSITION_BASE[x.position]] === 'avoid').map((x) => POSITION_LABEL[x.position]) : []
   // Availability is a soft rule: warn once, then save on the second press.
   const [warned, setWarned] = useState('')
   const warnKey = warnings.join('|')
@@ -416,7 +427,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[13.5px]">{segs.length > 1 ? 'Positions, in order (hybrid shift)' : 'Position'}</span>
-            <Button size="sm" variant="ghost" icon="plus" onClick={() => setSegs([...segs, { position: 'hot_bar', hours: '' }])}>
+            <Button size="sm" variant="ghost" icon="plus" onClick={() => setSegs([...segs, { position: nextPosition(), hours: '' }])}>
               Split into another position
             </Button>
           </div>
@@ -424,10 +435,11 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
             const last = i === segs.length - 1
             return (
               <div key={i} className="flex items-center gap-2">
-                <Select value={seg.position} onChange={(e) => setSegs(segs.map((x, j) => (j === i ? { ...x, position: e.target.value as Position } : x)))}>
-                  {POSITIONS.map((p) => (
+                <Select value={seg.position} onChange={(e) => setSegs(segs.map((x, j) => (j === i ? { ...x, position: e.target.value as ShiftPosition } : x)))}>
+                  {options(seg.position).map((p) => (
                     <option key={p} value={p}>
                       {POSITION_LABEL[p]}
+                      {data.positions.includes(p) ? '' : ' (not in shop layout)'}
                     </option>
                   ))}
                 </Select>
