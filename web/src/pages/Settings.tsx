@@ -5,36 +5,50 @@ import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
 import { downloadUrl, localToday } from '../lib/util'
+import { ShopLayoutPanel } from './ShopLayout'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
-type Tab = 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'audit' | 'texts'
+type Tab = 'layout' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'audit' | 'texts'
 
 export function SettingsPage() {
   const { me, store, isOverseer } = useApp()
   const admin = me.user.access === 'admin'
+  // Store managers only set their Shop layout; everything else here is for Regional Managers and Admins.
   const tabs: { value: Tab; label: string }[] = [
-    { value: 'tablets', label: 'Time clock tablets' },
-    { value: 'payroll', label: 'Payroll export' },
-    ...(isOverseer ? [{ value: 'import' as Tab, label: 'Import' }] : []),
-    { value: 'rules', label: 'Rules' },
-    ...(admin ? [{ value: 'stores' as Tab, label: 'Stores' }] : []),
-    { value: 'audit', label: 'Audit log' },
-    ...(admin ? [{ value: 'texts' as Tab, label: 'Text log' }] : []),
+    ...(store?.kind !== 'hq' ? [{ value: 'layout' as Tab, label: 'Shop layout' }] : []),
+    ...(isOverseer
+      ? [
+          { value: 'tablets' as Tab, label: 'Time clock tablets' },
+          { value: 'payroll' as Tab, label: 'Payroll export' },
+          { value: 'import' as Tab, label: 'Import' },
+          { value: 'rules' as Tab, label: 'Rules' },
+          ...(admin ? [{ value: 'stores' as Tab, label: 'Stores' }] : []),
+          { value: 'audit' as Tab, label: 'Audit log' },
+          ...(admin ? [{ value: 'texts' as Tab, label: 'Text log' }] : []),
+        ]
+      : []),
   ]
-  const [tab, setTab] = useState<Tab>('tablets')
+  // ?tab=layout opens a tab directly (the Schedule page links to Shop layout).
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab') as Tab | null
+    return t && tabs.some((x) => x.value === t) ? t : tabs[0].value
+  })
   if (!store) return null
   return (
     <div className="animate-fade-in">
       <PageHeader title={admin ? 'Settings' : 'Store settings'} subtitle={store.name} />
-      <div className="-mx-4 mb-5 overflow-x-auto px-4">
-        <Segmented value={tab} onChange={setTab} options={tabs} />
-      </div>
-      {tab === 'tablets' && <Tablets store={store} />}
-      {tab === 'payroll' && <Payroll store={store} />}
+      {tabs.length > 1 && (
+        <div className="-mx-4 mb-5 overflow-x-auto px-4">
+          <Segmented value={tab} onChange={setTab} options={tabs} />
+        </div>
+      )}
+      {tab === 'layout' && store.kind !== 'hq' && <ShopLayoutPanel store={store} />}
+      {tab === 'tablets' && isOverseer && <Tablets store={store} />}
+      {tab === 'payroll' && isOverseer && <Payroll store={store} />}
       {tab === 'import' && isOverseer && <ImportTeam store={store} />}
-      {tab === 'rules' && <Rules editable={admin} />}
+      {tab === 'rules' && isOverseer && <Rules editable={admin} />}
       {tab === 'stores' && admin && <Stores />}
-      {tab === 'audit' && <Audit storeId={admin ? null : store.id} />}
+      {tab === 'audit' && isOverseer && <Audit storeId={admin ? null : store.id} />}
       {tab === 'texts' && admin && <TextLog />}
     </div>
   )

@@ -223,15 +223,31 @@ function Shell({ children }: { children: ReactNode }) {
   }
   const mobileItems = sections.flatMap((s) => s.items).filter((i) => i.mobile).slice(0, 4)
   const active = (href: string) => (href === '/my' || href === '/hq' ? location === href : location === href || location.startsWith(href + '/'))
+  // The schedule builder needs the whole screen: full width, and the side menu starts collapsed there.
+  const wide = location === '/schedule'
+  // Anyone can collapse or expand the side menu. Remembered on this device, separately for the
+  // Schedule page (collapsed unless expanded) and every other page (expanded unless collapsed).
+  const navKey = wide ? 'crew.nav.schedule' : 'crew.nav'
+  const [navPrefs, setNavPrefs] = useState<Record<string, string | null>>(() => ({
+    'crew.nav': localStorage.getItem('crew.nav'),
+    'crew.nav.schedule': localStorage.getItem('crew.nav.schedule'),
+  }))
+  const collapsed = (navPrefs[navKey] ?? (wide ? 'collapsed' : 'expanded')) === 'collapsed'
+  const setCollapsed = (c: boolean) => {
+    const v = c ? 'collapsed' : 'expanded'
+    localStorage.setItem(navKey, v)
+    setNavPrefs((p) => ({ ...p, [navKey]: v }))
+  }
 
   const sidebar = (
     <nav className="flex h-full flex-col gap-4 overflow-y-auto px-3 py-4">
       <div className="flex items-center gap-2.5 px-2">
         <Logo className="h-8 w-8" />
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="text-[17px] font-semibold leading-tight tracking-[-0.03em]">Crew</div>
           <div className="text-[11px] text-faint">Shadrach's Coffee</div>
         </div>
+        {!menuOpen && <IconButton icon="chevronLeft" label="Collapse menu" onClick={() => setCollapsed(true)} />}
       </div>
       {isManager && me.managedStores.length > 1 && (
         <div className="px-1">
@@ -279,9 +295,40 @@ function Shell({ children }: { children: ReactNode }) {
     </nav>
   )
 
+  const rail = (
+    <nav className="flex h-full flex-col items-center gap-1 overflow-y-auto py-3">
+      <button type="button" onClick={() => setCollapsed(false)} aria-label="Expand menu" title="Expand menu" className="mb-1 flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg transition-[background-color] duration-150 hover:bg-hover">
+        <Logo className="h-7 w-7" />
+      </button>
+      {sections.map((sec, i) => (
+        <div key={i} className="flex flex-col items-center gap-0.5 border-t border-line pt-1.5">
+          {sec.items.map((it) => (
+            <Link
+              key={it.href}
+              href={it.href}
+              title={it.label}
+              aria-label={it.count ? `${it.label} (${it.count})` : it.label}
+              className={cx(
+                'relative flex h-9 w-10 items-center justify-center rounded-lg transition-[background-color,color] duration-150',
+                active(it.href) ? 'bg-hover text-accent' : 'text-muted hover:bg-hover hover:text-ink',
+              )}
+            >
+              {active(it.href) && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
+              <Icon name={it.icon} className="h-[18px] w-[18px]" />
+              {!!it.count && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent" />}
+            </Link>
+          ))}
+        </div>
+      ))}
+      <div className="mt-auto border-t border-line pt-2">
+        <IconButton icon="chevronRight" label="Expand menu" onClick={() => setCollapsed(false)} />
+      </div>
+    </nav>
+  )
+
   return (
-    <div className="min-h-dvh md:pl-[17rem]">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[17rem] border-r border-line bg-surface md:block">{sidebar}</aside>
+    <div className={cx('min-h-dvh', collapsed ? 'md:pl-16' : 'md:pl-[17rem]')}>
+      <aside className={cx('fixed inset-y-0 left-0 z-30 hidden border-r border-line bg-surface md:block', collapsed ? 'w-16' : 'w-[17rem]')}>{collapsed ? rail : sidebar}</aside>
       {/* Mobile header */}
       <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-surface/95 px-4 backdrop-blur md:hidden">
         <Logo className="h-6 w-6" />
@@ -296,7 +343,7 @@ function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
       )}
-      <main className="mx-auto max-w-[1400px] px-4 pb-24 pt-5 md:px-8 md:pb-10 md:pt-8">{children}</main>
+      <main className={cx('mx-auto px-4 pb-24 pt-5 md:pb-10', wide ? 'md:px-5 md:pt-5' : 'max-w-[1400px] md:px-8 md:pt-8')}>{children}</main>
       {/* Mobile tab bar */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {mobileItems.map((it) => (

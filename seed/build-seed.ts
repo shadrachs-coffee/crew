@@ -7,7 +7,8 @@
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { addDays, daysBetween, fmtDate, fmtMinutesOfDay, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
-import { DEFAULT_SETTINGS, type Position, type Role } from '../shared/constants'
+import { DEFAULT_SETTINGS, type Role, type ShiftPosition } from '../shared/constants'
+import type { ShopLayout } from '../shared/shopLayout'
 import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 import { promoAlertText, type PromoInput } from '../shared/promos'
 
@@ -23,7 +24,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -38,9 +39,12 @@ const stores = storeTable.map(([num, name, address, phone, wk, sat]) => {
   return { id: Number(num), name, address, phone: phone === '—' ? null : phone, weekdayOpen: wo, weekdayClose: wc, saturdayOpen: so, saturdayClose: sc }
 })
 const HQ_ID = stores.length + 1
+// Demo shop layouts: every third store has two drive-thru lanes (Left and Right) and no Line Buster.
+// Real layouts are set by each manager in Store settings → Shop layout.
+const demoLayout = (storeId: number): ShopLayout | null => (storeId % 3 === 2 ? { windows: 2, hotBars: 2, middle: true, lineBuster: false, floater: true } : null)
 insert('stores', { id: HQ_ID, name: 'Headquarters', address: 'Jonesboro, AR', phone: null, timezone: TZ, weekday_open: 0, weekday_close: 1440, saturday_open: 0, saturday_close: 1440, active: 1, kind: 'hq' })
 for (const s of stores)
-  insert('stores', { id: s.id, name: s.name, address: s.address, phone: s.phone, timezone: TZ, weekday_open: s.weekdayOpen, weekday_close: s.weekdayClose, saturday_open: s.saturdayOpen, saturday_close: s.saturdayClose, active: 1 })
+  insert('stores', { id: s.id, name: s.name, address: s.address, phone: s.phone, timezone: TZ, weekday_open: s.weekdayOpen, weekday_close: s.weekdayClose, saturday_open: s.saturdayOpen, saturday_close: s.saturdayClose, active: 1, layout: demoLayout(s.id) ? JSON.stringify(demoLayout(s.id)) : null })
 // Regular hours per weekday (0 = Monday … 5 = Saturday).
 for (const s of stores)
   for (let d = 0; d < 6; d++)
@@ -132,7 +136,7 @@ const nextWeek = addDays(thisWeek, 7)
 const payPeriod = lastEndedPeriod(today, DEFAULT_SETTINGS.payroll)
 const LATE_STORES = [3, 12]
 let shiftId = 1
-interface Shift { id: number; storeId: number; userId: number; date: string; start: number; end: number; segments: { position: Position; minutes: number }[] }
+interface Shift { id: number; storeId: number; userId: number; date: string; start: number; end: number; segments: { position: ShiftPosition; minutes: number }[] }
 const shifts: Shift[] = []
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
@@ -169,16 +173,24 @@ for (const s of stores) {
       const open = sat ? s.saturdayOpen : s.weekdayOpen
       const close = sat ? s.saturdayClose : s.weekdayClose
       const span = close - open
-      const blocks: { start: number; end: number; segs: [Position, number][] }[] = []
+      const blocks: { start: number; end: number; segs: [ShiftPosition, number][] }[] = []
+      const two = !!demoLayout(s.id) // two drive-thru lanes: Left and Right
       const openEnd = Math.min(open + 8 * 60, close + 30)
-      blocks.push({ start: open - 30, end: openEnd, segs: [['window', openEnd - open + 30]] })
-      blocks.push({ start: open - 30, end: openEnd, segs: [['hot_bar', openEnd - open + 30]] })
+      for (const p of two ? (['window_left', 'window_right', 'hot_bar_left', 'hot_bar_right'] as const) : (['window', 'hot_bar'] as const))
+        blocks.push({ start: open - 30, end: openEnd, segs: [[p, openEnd - open + 30]] })
       if (span > 9 * 60) {
         const ms = open + 3 * 60
-        blocks.push({ start: ms, end: ms + 6 * 60, segs: [['middle', 3 * 60], ['line_buster', 3 * 60]] }) // hybrid
+        blocks.push({ start: ms, end: ms + 6 * 60, segs: [['middle', 3 * 60], [two ? 'floater' : 'line_buster', 3 * 60]] }) // hybrid
         const cs = Math.max(close - 8 * 60, open + 4 * 60)
-        blocks.push({ start: cs, end: close + 30, segs: [['window', close + 30 - cs]] })
-        blocks.push({ start: cs, end: close + 30, segs: [['hot_bar', 4 * 60], ['floater', close + 30 - cs - 4 * 60]] })
+        if (two) {
+          blocks.push({ start: cs, end: close + 30, segs: [['window_left', close + 30 - cs]] })
+          blocks.push({ start: cs, end: close + 30, segs: [['window_right', close + 30 - cs]] })
+          blocks.push({ start: cs, end: close + 30, segs: [['hot_bar_left', close + 30 - cs]] })
+          blocks.push({ start: cs, end: close + 30, segs: [['hot_bar_right', 4 * 60], ['middle', close + 30 - cs - 4 * 60]] })
+        } else {
+          blocks.push({ start: cs, end: close + 30, segs: [['window', close + 30 - cs]] })
+          blocks.push({ start: cs, end: close + 30, segs: [['hot_bar', 4 * 60], ['floater', close + 30 - cs - 4 * 60]] })
+        }
       } else {
         blocks.push({ start: open + 60, end: close, segs: [['middle', close - open - 60]] })
       }
@@ -538,6 +550,9 @@ for (const s of stores) {
 
 // Same role and wage since: the latest of hire, last raise and last promotion (as migration 0010 backfills).
 sql.push("UPDATE users SET grade_since = NULLIF(MAX(COALESCE(hire_date, ''), COALESCE(last_raise_date, ''), COALESCE((SELECT MAX(date) FROM role_changes WHERE role_changes.user_id = users.id), '')), '');")
+// Auto-schedule is on at Caraway Road (store 1) so it can be tried; other stores start off (docs/auto-schedule.md).
+insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated_by: null, updated_at: null })
+
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')
 console.log(`seed.sql: ${stores.length} stores, ${people.length} people, ${shifts.length} shifts. Today is ${today}.`)
 console.log('Demo PINs: each store team uses 1001 (manager) through 1012 (newest trainee).')

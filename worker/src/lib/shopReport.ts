@@ -9,11 +9,14 @@ import { dayHours, defaultRegular, outsideStoreHours, type RegularDay, type Stor
 import { deadlineStatus, publishDeadline, publishedOnTime } from '../../../shared/deadlines'
 import { gradeSinceOf, waitStreak } from '../../../shared/followups'
 import { avg, storeChecks, type StoreFacts, type WeekRow } from '../../../shared/shopReport'
+import { POSITION_BASE } from '../../../shared/constants'
+import { layoutPositions, shopLayout } from '../../../shared/shopLayout'
 
 type Store = typeof schema.stores.$inferSelect
 
 const DAY = 86_400_000
-const CORE = ['window', 'hot_bar', 'middle'] as const
+/** Positions a shop needs every open day: its Window(s), Hot Bar(s) and Middle, if it uses Middle. */
+const corePositions = (layout: unknown) => layoutPositions(shopLayout(layout)).filter((p) => ['window', 'hot_bar', 'middle'].includes(POSITION_BASE[p]))
 
 /**
  * Everything the shop report needs, for several stores at once. Queries are made across all the stores
@@ -138,6 +141,7 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
       over40 += [...m.values()].filter((v) => v > settings.scheduling.weeklyOvertimeMinutes).length
     }
     const openDays = [...weekDays(thisWeek), ...weekDays(nextWeek)].filter((d) => d >= today && !dayHours(d, regular, ex).closed)
+    const CORE = corePositions(store.layout)
     const missingCoreDays = openDays.filter((d) => {
       const covered = new Set(myShifts.filter((s) => s.date === d).flatMap((s) => s.segments.map((x) => x.position)))
       return CORE.some((p) => !covered.has(p))

@@ -17,6 +17,8 @@ export const stores = sqliteTable('stores', {
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   // 'hq' is Headquarters: no schedule, tablet or regional; its people clock in from their own devices.
   kind: text('kind', { enum: ['store', 'hq'] }).notNull().default('store'),
+  // Shop layout (one or two drive-thru lanes, which other positions are used). Null = default. shared/shopLayout.ts
+  layout: text('layout', { mode: 'json' }).$type<import('../../../shared/shopLayout').ShopLayout>(),
 })
 
 export const users = sqliteTable(
@@ -118,9 +120,40 @@ export const shifts = sqliteTable(
     // Ordered list of { position, minutes }. One entry = a regular shift; more = hybrid.
     segments: text('segments', { mode: 'json' }).$type<{ position: string; minutes: number }[]>().notNull(),
     note: text('note'),
+    // 'auto' when the auto-scheduler made it (shared/autoSchedule.ts); editing it by hand makes it 'manual'.
+    source: text('source', { enum: ['manual', 'auto'] }).notNull().default('manual'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('shifts_store_date_idx').on(t.storeId, t.date), index('shifts_user_date_idx').on(t.userId, t.date)],
+)
+
+/** Auto-schedule switch and rules per store (docs/auto-schedule.md §4). Rules are JSON, filled from defaults (shared/autoSchedule.ts autoRules). */
+export const autoScheduleSettings = sqliteTable('auto_schedule_settings', {
+  storeId: integer('store_id').primaryKey().references(() => stores.id),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+  rules: text('rules', { mode: 'json' }).$type<Record<string, unknown>>(),
+  updatedBy: integer('updated_by').references(() => users.id),
+  updatedAt: integer('updated_at'),
+})
+
+/** Each Generate: what it removed and made, so it can be undone, and its Draft ready summary. */
+export const autoScheduleRuns = sqliteTable(
+  'auto_schedule_runs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    weekStart: text('week_start').notNull(),
+    mode: text('mode', { enum: ['replace', 'fill'] }).notNull(),
+    rules: text('rules', { mode: 'json' }).notNull(),
+    removed: text('removed', { mode: 'json' }).notNull().$type<unknown[]>(), // full shift rows replaced
+    createdIds: text('created_ids', { mode: 'json' }).notNull().$type<number[]>(),
+    summary: text('summary', { mode: 'json' }).notNull(),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    undoneAt: integer('undone_at'),
+    undoneBy: integer('undone_by').references(() => users.id),
+  },
+  (t) => [index('auto_runs_store_week_idx').on(t.storeId, t.weekStart)],
 )
 
 export const timeOff = sqliteTable(

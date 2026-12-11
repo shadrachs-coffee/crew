@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { POSITION_LABEL, POSITION_SHORT, POSITIONS, ROLE_LABEL, ROLES, type Position, type Role } from '../../../shared/constants'
+import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT_POSITIONS, type Role, type ShiftPosition } from '../../../shared/constants'
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
 import { coverage, shiftMinutes } from '../../../shared/rules'
 import { useApp } from '../App'
@@ -15,14 +15,15 @@ import { Link } from 'wouter'
 import { promosOn } from '../../../shared/promos'
 import { PromoHeaderBadge } from './Promos'
 import { DeadlineBanner } from '../ui/DeadlineBanner'
+import { AutoScheduleBar } from './AutoSchedule'
 
 
 /** Promo-day columns are tinted with the brand red (docs/promos.md §2). */
 const PROMO_TINT = { background: 'var(--accent-wash)' }
 export function SchedulePage() {
   const { store } = useApp()
-  const forecast = useForecast(store?.id)
   const [week, setWeek] = useWeekParam()
+  const forecast = useForecast(store?.id)
   const [roleFilter, setRoleFilter] = useState<Role | ''>('')
   const [editing, setEditing] = useState<{ shift?: Shift; userId?: number; date?: string } | null>(null)
   const [confirm, setConfirm] = useState<'clear' | 'publish' | null>(null)
@@ -46,6 +47,17 @@ export function SchedulePage() {
     .filter((p) => !roleFilter || p.role === roleFilter)
     .sort((a, b) => ROLES.indexOf(b.role ?? 'trainee') - ROLES.indexOf(a.role ?? 'trainee') || a.name.localeCompare(b.name))
   const totalMinutes = d.shifts.reduce((a, s) => a + shiftMinutes(s), 0)
+  // Header cells stay solid (they stick while scrolling), so tints are layered over the surface color.
+  const headTint = (day: string) =>
+    promosOn(day, d.promos).length
+      ? { backgroundImage: 'linear-gradient(var(--accent-wash), var(--accent-wash))' }
+      : day === d.today
+        ? { backgroundImage: 'linear-gradient(color-mix(in srgb, var(--bg-sunken) 60%, transparent), color-mix(in srgb, var(--bg-sunken) 60%, transparent))' }
+        : undefined
+  // The shop's positions, plus any older ones still on this week's shifts (e.g. after the layout changed).
+  const usedThisWeek = new Set(d.shifts.flatMap((s) => s.segments.map((x) => x.position)))
+  const shownPositions = [...d.positions, ...SHIFT_POSITIONS.filter((p) => !d.positions.includes(p) && usedThisWeek.has(p))]
+  const uncoveredDays = d.days.some((day) => !d.dayHours[day]?.closed && d.positions.some((p) => !cov.get(day)?.[p]))
   const offOn = (userId: number, date: string) => d.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
 
   return (
@@ -104,9 +116,10 @@ export function SchedulePage() {
           ))}
         </div>
       ) : null}
-      <DeadlineBanner storeId={store.id} currentWeek={week} />
+      <DeadlineBanner storeId={store.id} currentWeek={week} compact />
+      <AutoScheduleBar data={d} week={week} />
       {d.unreadAlerts > 0 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border border-line bg-surface p-3 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-line bg-surface px-3 py-2 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
           <span>
             <span className="font-medium">
               {d.unreadAlerts} new update{d.unreadAlerts === 1 ? '' : 's'} from your regional manager.
@@ -120,33 +133,29 @@ export function SchedulePage() {
       )}
       {!d.editable && <div className="mb-4 text-[12.5px] text-muted">This week can’t be edited (it’s in the past or more than 13 weeks out).</div>}
 
-      <div className="mb-3">
-        <PositionLegend />
-      </div>
-
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full min-w-[920px] border-collapse text-left">
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface lg:overflow-visible">
+        <table className="w-full min-w-[760px] table-fixed border-collapse text-left lg:min-w-0">
           <thead>
-            <tr className="border-b border-line">
-              <th className="sticky left-0 z-10 w-48 bg-surface px-3 py-2.5 text-[11px] font-medium uppercase tracking-wide text-faint">Team member</th>
+            <tr>
+              <th className="sticky left-0 z-20 w-28 rounded-tl-xl bg-surface px-2 pb-2 pt-2.5 align-top shadow-[inset_0_-1px_0_var(--line)] lg:top-0 xl:w-44 xl:px-3 text-[11px] font-medium uppercase tracking-wide text-faint">Team member</th>
               {d.days.map((day) => (
-                <th key={day} className={cx('px-2 py-2.5 align-bottom', day === d.today && 'bg-sunken/60')} style={promosOn(day, d.promos).length ? PROMO_TINT : undefined}>
+                <th key={day} className="bg-surface px-1 pb-2 pt-2.5 align-top font-normal shadow-[inset_0_-1px_0_var(--line)] lg:sticky lg:top-0 lg:z-10 xl:px-1.5" style={headTint(day)}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{dowLabel(day)}</div>
                   <div className={cx('text-[14.5px] font-medium tabular-nums', day === d.today && 'text-accent')}>{fmtDate(day)}</div>
                   {d.dayHours[day] && (
                     <div
-                      className={cx('mt-0.5 max-w-[118px] truncate text-[11.5px] font-normal tabular-nums', d.dayHours[day].closed ? 'font-medium text-accent' : d.dayHours[day].kind === 'special' ? 'text-ink' : 'text-faint')}
+                      className={cx('mt-0.5 truncate text-[11.5px] font-normal tabular-nums', d.dayHours[day].closed ? 'font-medium text-accent' : d.dayHours[day].kind === 'special' ? 'text-ink' : 'text-faint')}
                       title={dayHoursText(d.dayHours[day])}
                     >
                       {d.dayHours[day].closed && d.dayHours[day].name ? `Closed · ${d.dayHours[day].name}` : dayHoursShort(d.dayHours[day])}
                       {d.dayHours[day].kind === 'special' && <span className="block truncate text-[11px] text-muted">{d.dayHours[day].name}</span>}
                     </div>
                   )}
+                  {forecast.get(day) && <WeatherCompact day={forecast.get(day)!} className="mt-1 overflow-hidden whitespace-nowrap" />}
                   <PromoHeaderBadge promos={promosOn(day, d.promos)} />
-                  {forecast.get(day) && <WeatherCompact day={forecast.get(day)!} className="mt-0.5" />}
                 </th>
               ))}
-              <th className="w-20 px-3 py-2.5 text-right text-[11px] font-medium uppercase tracking-wide text-faint">Hours</th>
+              <th className="w-[4.5rem] rounded-tr-xl bg-surface px-1.5 pb-2 pt-2.5 text-right align-top shadow-[inset_0_-1px_0_var(--line)] lg:sticky lg:top-0 lg:z-10 xl:w-24 xl:px-3 text-[11px] font-medium uppercase tracking-wide text-faint">Hours</th>
             </tr>
           </thead>
           <tbody>
@@ -157,10 +166,10 @@ export function SchedulePage() {
               const overWanted = wants != null && mins > wants
               return (
                 <tr key={p.id} className="border-b border-line last:border-b-0">
-                  <td className="sticky left-0 z-10 bg-surface px-3 py-2 align-top">
+                  <td className="sticky left-0 z-10 bg-surface px-2 py-2 align-top xl:px-3">
                     <div className="truncate text-[14px] font-medium">{p.name}</div>
                     <div className="text-[12px] text-muted">{p.role ? ROLE_LABEL[p.role] : '—'}</div>
-                    {d.preferences[p.id] && preferenceSummary(d.preferences[p.id]) !== 'No strong preferences' && <div className="mt-0.5 max-w-44 truncate text-[11px] text-faint" title={preferenceSummary(d.preferences[p.id])}>{preferenceSummary(d.preferences[p.id])}</div>}
+                    {d.preferences[p.id] && preferenceSummary(d.preferences[p.id]) !== 'No strong preferences' && <div className="mt-0.5 hidden truncate text-[11px] text-faint 2xl:block" title={preferenceSummary(d.preferences[p.id])}>{preferenceSummary(d.preferences[p.id])}</div>}
                   </td>
                   {d.days.map((day) => {
                     const shifts = d.shifts.filter((s) => s.userId === p.id && s.date === day)
@@ -169,30 +178,30 @@ export function SchedulePage() {
                     const unavailable = !!avail && !dayFor(avail, day)?.on
                     const closed = d.dayHours[day]?.closed
                     return (
-                      <td key={day} className={cx('min-w-[118px] px-1.5 py-1.5 align-top', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40')} style={!closed && promosOn(day, d.promos).length ? PROMO_TINT : undefined}>
+                      <td key={day} className={cx('group/cell px-0.5 py-1.5 align-top xl:px-1', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40')} style={!closed && promosOn(day, d.promos).length ? PROMO_TINT : undefined}>
                         <div className="flex flex-col gap-1">
                           {off && <Pill status={off.status === 'approved' ? 'inert' : 'pending'}>{off.status === 'approved' ? 'Time off' : 'Requested off'}</Pill>}
-                          {!off && !closed && unavailable && <span className="text-[11.5px] font-medium text-accent">Unavailable</span>}
                           {shifts.map((s) => (
-                            <ShiftChip key={s.id} shift={s} onClick={() => d.editable && setEditing({ shift: s })} />
+                            <ShiftChip key={s.id} shift={s} unavailable={unavailable} onClick={() => d.editable && setEditing({ shift: s })} />
                           ))}
-                          {closed && <span className="text-[11.5px] font-medium text-accent">Store closed</span>}
+                          {closed && <span className="px-1 py-1 text-[11.5px] text-faint">Closed</span>}
+                          {!closed && !off && !shifts.length && unavailable && <span className="px-1 pt-1 text-[11.5px] text-faint">Unavailable</span>}
                           {d.editable && !closed && !(off?.status === 'approved') && (
                             <button
                               type="button"
+                              aria-label={`Add shift for ${p.name}, ${dowLabel(day)} ${fmtDate(day)}`}
                               onClick={() => setEditing({ userId: p.id, date: day })}
-                              className={cx('flex h-7 cursor-pointer items-center justify-center rounded-lg text-[12px] text-faint transition-[background-color,color,opacity] duration-150 hover:bg-hover hover:text-ink', shifts.length > 0 && 'md:opacity-0 md:hover:opacity-100 md:focus-visible:opacity-100')}
+                              className="flex h-7 cursor-pointer items-center justify-center rounded-lg text-faint transition-[background-color,color,opacity] duration-150 hover:bg-hover hover:text-ink focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/cell:opacity-100"
                             >
                               <Icon name="plus" className="h-3.5 w-3.5" />
-                              {!shifts.length && <span className="ml-1">Add</span>}
                             </button>
                           )}
                         </div>
                       </td>
                     )
                   })}
-                  <td className="px-3 py-2 text-right align-top">
-                    <div className={cx('text-[14px] font-medium tabular-nums', (over || overWanted) && 'text-accent')} title={overWanted && !over ? 'Over their requested weekly hours' : undefined}>
+                  <td className="px-1.5 py-2 text-right align-top xl:px-3">
+                    <div className={cx('whitespace-nowrap text-[13px] font-medium tabular-nums xl:text-[14px]', (over || overWanted) && 'text-accent')} title={overWanted && !over ? 'Over their requested weekly hours' : undefined}>
                       {fmtDuration(mins)}
                     </div>
                     {over && <div className="text-[11px] text-accent">Over {d.overtimeMinutes / 60}h</div>}
@@ -204,21 +213,22 @@ export function SchedulePage() {
           </tbody>
           <tfoot>
             <tr className="border-t border-line-strong bg-sunken/40">
-              <td className="sticky left-0 z-10 bg-surface px-3 py-2.5 align-top">
+              <td className="sticky left-0 z-10 bg-surface px-2 py-2.5 align-top xl:px-3">
                 <div className="text-[11px] font-medium uppercase tracking-wide text-faint">Coverage</div>
                 <div className="text-[12px] text-muted">People per position</div>
               </td>
               {d.days.map((day) => {
                 const c = cov.get(day) ?? {}
                 return (
-                  <td key={day} className="px-2 py-2 align-top">
+                  <td key={day} className="px-1.5 py-2 align-top">
                     <div className="flex flex-col gap-0.5">
-                      {POSITIONS.map((pos) => {
+                      {shownPositions.map((pos) => {
                         const n = c[pos] ?? 0
+                        const needed = d.positions.includes(pos) && !d.dayHours[day]?.closed
                         return (
-                          <div key={pos} className={cx('flex items-center gap-1.5 text-[12px] tabular-nums', n === 0 ? 'font-medium text-accent' : 'text-muted')}>
+                          <div key={pos} className={cx('flex items-center gap-1.5 whitespace-nowrap text-[12px] tabular-nums', n === 0 && needed ? 'font-medium text-accent' : 'text-muted')}>
                             <PositionSwatch position={pos} className="h-2 w-2 rounded-[2px]" />
-                            <span className="w-7">{POSITION_SHORT[pos]}</span>
+                            <span className="w-10">{POSITION_SHORT[pos]}</span>
                             <span>{n === 0 ? 'none' : n}</span>
                           </div>
                         )
@@ -231,6 +241,12 @@ export function SchedulePage() {
             </tr>
           </tfoot>
         </table>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <PositionLegend positions={shownPositions} />
+        <Link href="/settings?tab=layout" className="text-[12.5px] font-medium text-accent hover:underline">
+          Change shop layout
+        </Link>
       </div>
 
       {editing && <ShiftModal data={d} init={editing} onClose={() => setEditing(null)} />}
@@ -266,21 +282,31 @@ export function SchedulePage() {
         }
       >
         <p className="text-[13.5px] text-muted">Everyone scheduled for {fmtWeek(week)} can see their shifts and gets a text.</p>
-        {[...cov.entries()].some(([, c]) => Object.values(c).some((n) => n === 0)) && <p className="mt-3 text-[13px] text-accent">Some days have positions with nobody on them.</p>}
+        {uncoveredDays && <p className="mt-3 text-[13px] text-accent">Some days have positions with nobody on them.</p>}
       </Modal>
     </div>
   )
 }
 
-function ShiftChip({ shift, onClick }: { shift: Shift; onClick: () => void }) {
+function ShiftChip({ shift, unavailable, onClick }: { shift: Shift; unavailable?: boolean; onClick: () => void }) {
   const hybrid = shift.segments.length > 1
+  const positions = shift.segments.map((s) => POSITION_LABEL[s.position]).join(' → ')
   return (
-    <button type="button" onClick={onClick} className="flex w-full cursor-pointer flex-col gap-1 rounded-lg border border-line bg-bg px-2 py-1.5 text-left transition-[background-color,border-color] duration-150 hover:border-line-strong hover:bg-hover">
-      <span className="text-[13px] font-medium tabular-nums">
-        {fmtMinutesOfDay(shift.startMin, true)}–{fmtMinutesOfDay(shift.endMin, true)}
+    <button
+      type="button"
+      onClick={onClick}
+      title={`${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}${shift.source === 'auto' ? ` · Auto${shift.note ? `: ${shift.note}` : ''}` : ''}`}
+      className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-line bg-bg px-1 py-1.5 text-left xl:px-1.5 transition-[background-color,border-color] duration-150 hover:border-line-strong hover:bg-hover"
+    >
+      <span className="flex items-center gap-1">
+        <span className="truncate whitespace-nowrap text-[12px] font-medium leading-tight tabular-nums tracking-tight xl:text-[12.5px]">
+          {fmtMinutesOfDay(shift.startMin, true)}–{fmtMinutesOfDay(shift.endMin, true)}
+        </span>
+        {shift.source === 'auto' && <Icon name="wand" className="ml-auto h-3 w-3 shrink-0 text-faint" />}
       </span>
       <SegmentBar segments={shift.segments} />
-      <span className="truncate text-[11.5px] text-muted">{hybrid ? shift.segments.map((s) => POSITION_SHORT[s.position]).join(' → ') : POSITION_LABEL[shift.segments[0]?.position]}</span>
+      <span className="truncate text-[11.5px] leading-tight text-muted">{hybrid ? shift.segments.map((s) => POSITION_SHORT[s.position]).join(' → ') : POSITION_LABEL[shift.segments[0]?.position]}</span>
+      {unavailable && <span className="truncate text-[11px] font-medium leading-tight text-accent">Unavailable</span>}
     </button>
   )
 }
@@ -296,9 +322,12 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   const initialOpen = data.dayHours[s?.date ?? init.date ?? data.days[0]]?.open ?? 6 * 60
   const [start, setStart] = useState(toTimeInput(s?.startMin ?? initialOpen - 30))
   const [end, setEnd] = useState(toTimeInput(s?.endMin ?? initialOpen + 7 * 60 + 30))
-  const [segs, setSegs] = useState<{ position: Position; hours: string }[]>(
-    s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: 'window', hours: '' }],
+  const [segs, setSegs] = useState<{ position: ShiftPosition; hours: string }[]>(
+    s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: data.positions[0], hours: '' }],
   )
+  // Only the shop's positions, plus one an existing shift still uses (so it shows; saving asks for a new one).
+  const options = (current: ShiftPosition) => (data.positions.includes(current) ? data.positions : [...data.positions, current])
+  const nextPosition = () => data.positions.find((p) => !segs.some((x) => x.position === p)) ?? data.positions[0]
   const [note, setNote] = useState(s?.note ?? '')
   const startMin = fromTimeInput(start)
   const endMin = fromTimeInput(end)
@@ -328,7 +357,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   const day = data.dayHours[date]
   const hoursWarning = total > 0 && day ? storeHoursWarning(day, startMin, endMin, data.hoursLimits) : null
   const warnings = [...(total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []), ...(hoursWarning ? [hoursWarning] : [])]
-  const avoided = prefs ? segments.filter((x) => prefs.positions[x.position] === 'avoid').map((x) => POSITION_LABEL[x.position]) : []
+  const avoided = prefs ? segments.filter((x) => prefs.positions[POSITION_BASE[x.position]] === 'avoid').map((x) => POSITION_LABEL[x.position]) : []
   // Availability is a soft rule: warn once, then save on the second press.
   const [warned, setWarned] = useState('')
   const warnKey = warnings.join('|')
@@ -403,7 +432,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[13.5px]">{segs.length > 1 ? 'Positions, in order (hybrid shift)' : 'Position'}</span>
-            <Button size="sm" variant="ghost" icon="plus" onClick={() => setSegs([...segs, { position: 'hot_bar', hours: '' }])}>
+            <Button size="sm" variant="ghost" icon="plus" onClick={() => setSegs([...segs, { position: nextPosition(), hours: '' }])}>
               Split into another position
             </Button>
           </div>
@@ -411,10 +440,11 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
             const last = i === segs.length - 1
             return (
               <div key={i} className="flex items-center gap-2">
-                <Select value={seg.position} onChange={(e) => setSegs(segs.map((x, j) => (j === i ? { ...x, position: e.target.value as Position } : x)))}>
-                  {POSITIONS.map((p) => (
+                <Select value={seg.position} onChange={(e) => setSegs(segs.map((x, j) => (j === i ? { ...x, position: e.target.value as ShiftPosition } : x)))}>
+                  {options(seg.position).map((p) => (
                     <option key={p} value={p}>
                       {POSITION_LABEL[p]}
+                      {data.positions.includes(p) ? '' : ' (not in shop layout)'}
                     </option>
                   ))}
                 </Select>

@@ -1,18 +1,45 @@
 import { DEFAULT_FOLLOW_UP_RULES, type FollowUpRules } from './followups'
 import { DEFAULT_SHOP_REPORT, type ShopReportSettings } from './shopReport'
 import { DEFAULT_ADMIN_TIME, type AdminTimeSettings } from './adminTime'
+/**
+ * Base positions: what people have preferences for and what colors are keyed on.
+ * Shops with two drive-thru lanes split Window and Hot Bar into Left and Right (see shared/shopLayout.ts).
+ */
 export const POSITIONS = ['window', 'hot_bar', 'middle', 'line_buster', 'floater'] as const
 export type Position = (typeof POSITIONS)[number]
-export const POSITION_LABEL: Record<Position, string> = {
+/** Every position a shift can be scheduled at. */
+export const SHIFT_POSITIONS = ['window', 'window_left', 'window_right', 'hot_bar', 'hot_bar_left', 'hot_bar_right', 'middle', 'line_buster', 'floater'] as const
+export type ShiftPosition = (typeof SHIFT_POSITIONS)[number]
+/** The base position behind a Left/Right one (for colors and preferences). */
+export const POSITION_BASE: Record<ShiftPosition, Position> = {
+  window: 'window',
+  window_left: 'window',
+  window_right: 'window',
+  hot_bar: 'hot_bar',
+  hot_bar_left: 'hot_bar',
+  hot_bar_right: 'hot_bar',
+  middle: 'middle',
+  line_buster: 'line_buster',
+  floater: 'floater',
+}
+export const POSITION_LABEL: Record<ShiftPosition, string> = {
   window: 'Window',
+  window_left: 'Left Window',
+  window_right: 'Right Window',
   hot_bar: 'Hot Bar',
+  hot_bar_left: 'Left Hot Bar',
+  hot_bar_right: 'Right Hot Bar',
   middle: 'Middle',
   line_buster: 'Line Buster',
   floater: 'Floater',
 }
-export const POSITION_SHORT: Record<Position, string> = {
+export const POSITION_SHORT: Record<ShiftPosition, string> = {
   window: 'WIN',
+  window_left: 'L WIN',
+  window_right: 'R WIN',
   hot_bar: 'HOT',
+  hot_bar_left: 'L HOT',
+  hot_bar_right: 'R HOT',
   middle: 'MID',
   line_buster: 'LB',
   floater: 'FLT',

@@ -199,7 +199,8 @@ describe('scheduling rules', () => {
     ]
     expect(weeklyMinutes(shifts).get(1)).toBe(960)
     const cov = coverage(shifts)
-    expect(cov.get('2026-12-02')).toMatchObject({ window: 2, hot_bar: 0, middle: 0 })
+    // Only positions someone works are listed; the page treats a missing one as nobody (the shop layout decides which matter).
+    expect(cov.get('2026-12-02')).toEqual({ window: 2 })
     expect(cov.get('2026-12-03')).toMatchObject({ window: 1, hot_bar: 1 })
   })
 

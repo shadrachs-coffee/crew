@@ -1,6 +1,6 @@
 // Pure business rules shared by the API (enforcement) and the UI (previews). Tested in test/.
 import type { DayHours } from './calendar'
-import { POSITIONS, type Access, type PunchType, type Role, type Settings } from './constants'
+import { POSITION_LABEL, SHIFT_POSITIONS, type ShiftPosition, type Access, type PunchType, type Role, type Settings } from './constants'
 import { addDays, daysBetween, isSunday, isValidDate, mondayOf } from './dates'
 
 // ---------------------------------------------------------------------------
@@ -125,6 +125,8 @@ export function validateShift(args: {
   day: DayHours // the store's hours that date (shared/calendar dayHours)
   today: string
   settings: Settings
+  /** The store's positions (shared/shopLayout.ts layoutPositions). Omit to allow any known position. */
+  positions?: readonly string[]
 }): string[] {
   const { shift, settings } = args
   const errors: string[] = []
@@ -143,7 +145,9 @@ export function validateShift(args: {
 
   if (shift.segments.length === 0) errors.push('Pick a position.')
   for (const s of shift.segments) {
-    if (!(POSITIONS as readonly string[]).includes(s.position)) errors.push('Unknown position.')
+    if (!(SHIFT_POSITIONS as readonly string[]).includes(s.position)) errors.push('Unknown position.')
+    else if (args.positions && !args.positions.includes(s.position))
+      errors.push(`${POSITION_LABEL[s.position as ShiftPosition]} isn’t part of this shop’s layout. Pick another position, or change it in Store settings → Shop layout.`)
     if (!Number.isInteger(s.minutes) || s.minutes <= 0) errors.push('Each position needs some time.')
   }
   const segTotal = shift.segments.reduce((a, s) => a + s.minutes, 0)
@@ -181,7 +185,7 @@ export function coverage(shifts: { date: string; userId: number; segments: Segme
   const seen = new Map<string, Set<string>>()
   const out = new Map<string, Record<string, number>>()
   for (const s of shifts) {
-    const row = out.get(s.date) ?? Object.fromEntries(POSITIONS.map((p) => [p, 0]))
+    const row = out.get(s.date) ?? {}
     for (const seg of s.segments) {
       const key = `${s.date}|${seg.position}`
       const set = seen.get(key) ?? new Set()

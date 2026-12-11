@@ -92,6 +92,20 @@
       "when": 1796942519880,
       "tag": "0012_admin_time",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797018247513,
+      "tag": "0013_shop_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797019733673,
+      "tag": "0014_auto_schedule",
+      "breakpoints": true
     }
   ]
 }

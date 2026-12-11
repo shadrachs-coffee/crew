@@ -38,6 +38,16 @@ async function requireStore(c: Ctx, storeId: number) {
   requireManager(user, storeId)
 }
 
+/**
+ * Store settings beyond Shop layout (tablets, payroll export) are for Regional Managers and Admins only
+ * (decided by Dustin, Dec 11, 2026). Headquarters keeps its own rule (admins and the HQ approver).
+ */
+async function requireStoreSettings(c: Ctx, storeId: number) {
+  await requireStore(c, storeId)
+  const store = await c.get('db').query.stores.findFirst({ where: eq(schema.stores.id, storeId) })
+  if (store?.kind !== 'hq' && c.get('user').access === 'manager') fail(403, 'Only regional managers and admins can do that.')
+}
+
 export const DEVICE_COOKIE = 'crew_device'
 type Store = typeof schema.stores.$inferSelect
 type PunchRow = typeof schema.punches.$inferSelect
@@ -263,7 +273,7 @@ export const deviceRoutes = new Hono<AppEnv>()
 deviceRoutes.get('/', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  await requireStore(c, storeId)
+  await requireStoreSettings(c, storeId)
   const rows = await db.select().from(schema.devices).where(and(eq(schema.devices.storeId, storeId), isNull(schema.devices.revokedAt))).orderBy(desc(schema.devices.createdAt))
   const token = getCookie(c, DEVICE_COOKIE)
   const mine = token ? await sha256(token) : null
@@ -275,7 +285,7 @@ deviceRoutes.post('/register', async (c) => {
   const user = c.get('user')
   const b = await body<{ storeId: number; name?: string }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  await requireStore(c, storeId)
+  await requireStoreSettings(c, storeId)
   const store = await storeById(db, storeId)
   const token = randomToken()
   const id = await sha256(token)
@@ -290,7 +300,7 @@ deviceRoutes.post('/:id/revoke', async (c) => {
   const user = c.get('user')
   const prefix = c.req.param('id')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  await requireStore(c, storeId)
+  await requireStoreSettings(c, storeId)
   const rows = await db.select().from(schema.devices).where(and(eq(schema.devices.storeId, storeId), isNull(schema.devices.revokedAt)))
   const dev = rows.find((r) => r.id.startsWith(prefix)) ?? fail(404, 'Tablet not found.')
   await db.update(schema.devices).set({ revokedAt: Date.now() }).where(eq(schema.devices.id, dev.id))
@@ -482,7 +492,7 @@ payrollRoutes.get('/formats', (c) => c.json(Object.entries(PAYROLL_FORMATS).map(
 payrollRoutes.get('/summary', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  await requireStore(c, storeId)
+  await requireStoreSettings(c, storeId)
   const store = await storeById(db, storeId)
   const from = c.req.query('from')
   const to = c.req.query('to')
@@ -500,7 +510,7 @@ payrollRoutes.get('/export', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  await requireStore(c, storeId)
+  await requireStoreSettings(c, storeId)
   const store = await storeById(db, storeId)
   const from = c.req.query('from')
   const to = c.req.query('to')
