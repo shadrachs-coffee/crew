@@ -64,7 +64,7 @@ export function PromoHeaderBadge({ promos }: { promos: Promo[] }) {
         type="button"
         onClick={() => setOpen(true)}
         title={promos.map((p) => `${p.name}: ${p.details}`).join('\n')}
-        className="mt-1 line-clamp-2 block max-w-[118px] cursor-pointer rounded-md px-1.5 py-0.5 text-left text-[11px] font-medium leading-snug text-accent hover:underline"
+        className="mt-1 block w-full truncate cursor-pointer rounded-md px-1.5 py-0.5 text-left text-[11px] font-medium leading-snug text-accent hover:underline"
         style={{ background: 'color-mix(in srgb, var(--accent) calc(var(--status-tint) * 100%), transparent)' }}
       >
         <span className="font-semibold tracking-wide">PROMO</span> · {label}

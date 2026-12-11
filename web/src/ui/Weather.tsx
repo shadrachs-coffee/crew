@@ -78,7 +78,7 @@ export function WeatherCompact({ day, className }: { day: DayForecast; className
   return (
     <div className={cx('flex items-center gap-1 text-[12px] tabular-nums text-muted', className)} title={details(day)}>
       <WeatherIcon sky={day.sky} label={day.summary} className="h-4 w-4" />
-      <span>{temps(day)}</span>
+      <span>{[day.high, day.low].filter((t) => t != null).map((t) => `${t}°`).join('/')}</span>
       {(day.precipChance ?? 0) >= 30 && <span className="text-faint">{day.precipChance}%</span>}
     </div>
   )
