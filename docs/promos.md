@@ -1,6 +1,6 @@
 # Promo days
 
-**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
+**Status:** proposed by Dustin Laster, December 2026. **Built on `dustin-1210`** (Dec 10, 2026): add, edit and remove promos (Hours & events), store manager alerts with Got it / Open week, the tinted schedule column with a PROMO badge, the store calendar list, "Coming up" on the dashboard, and the PROMO note on My schedule. Not built yet: the acknowledgement-speed numbers in the regional overview / shop report (§2) and auto-schedule (§4). Robby still needs to confirm the scope.
 **Source:** how promo days work in the prototype (`reference/Crew Scheduler.html`, the **Hours & events** page). Like the rest of the prototype, use it for behavior only. Don't copy its code.
 
 A promo day is a planned event that will change how busy a store gets: a seasonal menu launch, double rewards, a free size upgrade. Regional managers enter promos ahead of time, store managers staff for them, and crew members see them on their schedule.
@@ -100,8 +100,12 @@ Server-side permission checks: only a Regional Manager for every store listed, o
 
 ## Open questions
 
-1. **Can Admins** create promos for all stores at once? (Proposed: yes.)
-2. **Should crew get a text** when a promo is added for a day they're scheduled, or should promos only appear in the "schedule published" text?
-3. **Editing:** can a promo be edited after it's created, or only removed and re-added?
-4. **Rush fields:** add the rush start/end and extra-staff fields (recommended), or keep using a single default Floater?
-5. **Past promos:** keep them so we can compare sales against non-promo days later (Phase 4 insights)?
+*Decided by Dustin Laster, Dec 10, 2026 (confirm with Robby):*
+
+1. ~~**Can Admins** create promos for all stores at once?~~ **Yes.** Admins can pick any stores, with "Select all". Regional managers pick from their own stores.
+2. ~~**Should crew get a text?**~~ **No.** Crew see promos on My schedule only. Store managers get the dashboard alert (no text either, unlike closures).
+3. ~~**Editing?**~~ **Yes.** Name, dates, details, rush and stores can be changed while the promo is current or upcoming. Managers at stores that keep it get "Promo updated (what changed)…"; stores added get the normal alert; stores dropped get "Promo cancelled". A promo that has already started keeps its first day.
+4. ~~**Rush fields?**~~ **Added**, both optional: rush start/end (15-minute steps) and extra staff (1–10).
+5. ~~**Past promos?**~~ **Kept.** Removing a promo marks it removed instead of deleting it, and promos that are over can't be edited or removed.
+
+Other limits in the build: a promo can't start on a Sunday, can run at most 31 days, and can be added at most a year ahead. Details need at least 10 characters.

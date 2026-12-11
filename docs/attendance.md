@@ -1,6 +1,6 @@
 # Attendance: late clock-ins and no-shows
 
-**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
+**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope. **Built on `dustin-1210`** (Dec 10, 2026): late and no clock-in flags after each Touchpoint timecard import, the **Attendance** page (To review / Logged / Disregarded / Record / Timecard problems), log and disregard with Undo, the attendance record with manual notes, and the shop report's review times. Rules in `shared/attendance.ts`; checks in `worker/src/lib/attendance.ts`; API in `worker/src/routes/attendance.ts`.
 **Source:** the prototype's **Attendance** page in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 
 **Source of clock-ins** *(decided by Dustin, Dec 9, 2026)*: store employees and managers clock in on **Touchpoint** in the shop, so attendance is checked against the **Touchpoint Timecard Audit Log import** (`docs/touchpoint-import.md`), the same way the prototype does it. Crew's own clock-ins (HQ staff and managers' admin time) aren't scheduled shifts and aren't checked for lateness.
@@ -75,8 +75,18 @@ Store `attendance.graceMinutes` (default 5) in settings. Audit-log every log and
 
 ## Open questions
 
-1. **Grace period:** 5 minutes?
-2. Should a **no clock-in** text the manager right away?
-3. Should employees see their own attendance log?
-4. How long are records kept? (The view shows 90 days; the data could be kept for good.)
-5. Should a late flag also be created when someone **clocks out early** or **comes back late from a break**?
+*Decided by Dustin Laster, Dec 10, 2026 (confirm with Robby):*
+
+1. ~~Grace period~~ **5 minutes**, in `settings.followUps.lateGraceMinutes` (one setting for flags and the late follow-up).
+2. ~~Text for a no clock-in?~~ **No text.** Flags only appear after an import, often days later. They show on the dashboard ("Attendance to review"), the nav count and the Attendance page.
+3. ~~Employees see their own log?~~ **Not in v1.** Managers and above only. Add a permission setting when a crew view is built.
+4. ~~How long are records kept?~~ **For good.** The page shows 90 days, with "Show older entries" on each person's record.
+5. ~~Early clock-outs and late returns from break?~~ **Not yet.** Late clock-ins and no clock-ins only; managers can add a note for leaving early.
+
+Build notes:
+- A re-import re-checks its days without losing anything: flags that still apply are kept (so "found" dates and review times stay true), a corrected clock-in updates an open flag, open flags that no longer apply are removed, and reviewed flags are never changed.
+- **Undo** moves a logged or disregarded flag back to To review and takes its entry off the record (audit-logged).
+- A store manager's own flags and record aren't shown to them; their regional manager reviews them (like raise checks).
+- No clock-ins don't count toward the "more than 3 late clock-ins" follow-up; disregarded flags don't count anywhere.
+- The shop report rates review time (found → logged or disregarded, still-waiting counted up to now, from 3 flags in 90 days) and flags waiting 2+ days.
+- Data as built: `attendance_flags` (kind late / no_show, nullable clock-in, disregard reason and note, decided by/at) and `attendance_log` (late / no_show / note), migration 0011.

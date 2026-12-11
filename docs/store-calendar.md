@@ -1,6 +1,6 @@
 # Store calendar: hours, holidays, special hours and regional alerts
 
-**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
+**Status:** approved (merged Dec 10, 2026). Built on `dustin-1210`.
 **Source:** the prototype's **Hours & events** page (regional managers) and **Store calendar** page (store managers) in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 **Needed by:** `docs/promos.md` (promo alerts use the same alert system), `docs/auto-schedule.md` (builds around these hours) and `docs/schedule-deadlines.md`.
 
@@ -81,9 +81,11 @@ alerts               id, store_id, kind, text, related_date, created_by, created
 
 Permissions are checked on the server (Regional Managers for their stores only, and Admins). Every change is audit-logged.
 
-## Open questions
+## Decisions
 
-1. Set the shift limits around store hours to **60 minutes** before and after (open question 9)?
-2. Should closures and special hours also **text** managers and the crew members scheduled that day?
-3. Should Admins be able to set hours and holidays for **all stores at once** (e.g. Christmas Day company-wide)?
-4. When a store closes on a day that already has shifts, should Crew **remove those shifts automatically**, or keep flagging them for the manager to fix?
+*Decided by Dustin Laster on Dec 10, 2026.*
+
+1. **Shift limits:** 60 minutes before opening and 60 after closing (`settings.scheduling`). Going further is a warning the manager can override; closed days are a hard block.
+2. **Texts:** closures, special hours and their removal also text the **store managers** of the chosen stores. Regular-hours changes are an in-app alert only. Crew are not texted; they see the hours on My schedule.
+3. **All stores at once:** yes. The store picker has "Select all" for every store the user oversees (all 15 for admins and Nathan).
+4. **Shifts already on a closed day:** kept and flagged ("N scheduled shifts fall on a closed day or outside store hours"), never removed automatically.

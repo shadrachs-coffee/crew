@@ -6,9 +6,10 @@
 // Re-running replaces everything in the database.
 import { createHmac } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { addDays, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
+import { addDays, daysBetween, fmtDate, fmtMinutesOfDay, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../shared/dates'
 import { DEFAULT_SETTINGS, type Position, type Role } from '../shared/constants'
 import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
+import { promoAlertText, type PromoInput } from '../shared/promos'
 
 const TZ = 'America/Chicago'
 const pepper = process.env.PIN_PEPPER ?? readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/PIN_PEPPER=(.*)/)?.[1]?.trim()
@@ -22,7 +23,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'raise_requests', 'follow_ups', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -40,6 +41,10 @@ const HQ_ID = stores.length + 1
 insert('stores', { id: HQ_ID, name: 'Headquarters', address: 'Jonesboro, AR', phone: null, timezone: TZ, weekday_open: 0, weekday_close: 1440, saturday_open: 0, saturday_close: 1440, active: 1, kind: 'hq' })
 for (const s of stores)
   insert('stores', { id: s.id, name: s.name, address: s.address, phone: s.phone, timezone: TZ, weekday_open: s.weekdayOpen, weekday_close: s.weekdayClose, saturday_open: s.saturdayOpen, saturday_close: s.saturdayClose, active: 1 })
+// Regular hours per weekday (0 = Monday … 5 = Saturday).
+for (const s of stores)
+  for (let d = 0; d < 6; d++)
+    insert('store_hours', { store_id: s.id, weekday: d, is_open: 1, open_min: d === 5 ? s.saturdayOpen : s.weekdayOpen, close_min: d === 5 ? s.saturdayClose : s.weekdayClose })
 
 // ---- People ----
 const now = Date.now()
@@ -66,7 +71,10 @@ function addPerson(p: Omit<Person, 'id'>, extra: Record<string, unknown> = {}) {
     last_review_date: extra.lastReview ?? null,
     last_raise_date: extra.lastRaise ?? null,
     pin_hash: p.pin && p.storeId ? createHmac('sha256', pepper!).update(`${p.storeId}:${p.pin}`).digest('hex') : null,
-    active: 1,
+    active: extra.leftDate ? 0 : 1,
+    left_date: extra.leftDate ?? null,
+    left_reason: extra.leftReason ?? null,
+    left_note: null,
     created_at: now,
   })
   return person
@@ -97,7 +105,7 @@ const ROSTER: [Role, number, number][] = [
   ['barista', 1200, 6],
   ['barista', 1175, 3],
   ['trainee', 1100, 2.6],
-  ['trainee', 1100, 1],
+  ['trainee', 1100, 0.35], // hired in the last few weeks: gets the new-hire follow-ups
 ]
 const storeTeams = new Map<number, Person[]>()
 let nameSeq = 0
@@ -128,8 +136,33 @@ interface Shift { id: number; storeId: number; userId: number; date: string; sta
 const shifts: Shift[] = []
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
-  for (const week of [...payPeriod.weeks.filter((w) => w < thisWeek), thisWeek, nextWeek]) {
-    insert('weeks', { store_id: s.id, week_start: week, status: week === nextWeek ? 'draft' : 'published', published_at: week === nextWeek ? null : zonedToUtc(addDays(week, -5), 10 * 60, TZ), edited_since_publish: 0 })
+  const scheduledWeeks = [...payPeriod.weeks.filter((w) => w < thisWeek), thisWeek, nextWeek]
+  // Four earlier published weeks (rows only, no shifts) so the stores aren't "new to Crew" in the shop report
+  // and the on-time history has six weeks. The 2nd store published one of them late.
+  for (let i = 4; i >= 1; i--) {
+    const week = addDays(scheduledWeeks[0], -7 * i)
+    const publishedAt = s.id === 2 && i === 3 ? zonedToUtc(addDays(week, -6), 9 * 60, TZ) : zonedToUtc(addDays(week, -10), 15 * 60, TZ)
+    insert('weeks', { store_id: s.id, week_start: week, status: 'published', published_at: publishedAt, edited_since_publish: 0, first_published_at: publishedAt, first_published_by: team[0].id, publish_count: 1, edit_count: 30 + ((s.id * 5 + i) % 30), build_minutes: 30 + ((s.id * 13 + i * 7) % 60), last_edit_at: publishedAt })
+  }
+  for (const week of scheduledWeeks) {
+    // Publishing deadline samples (docs/schedule-deadlines.md): most weeks published the Friday before the Saturday deadline;
+    // every 5th store published late; next week is still a draft (overdue) except at every 3rd store.
+    const published = week !== nextWeek || s.id % 3 === 0
+    const late = s.id % 5 === 0 && week !== nextWeek
+    const publishedAt = published ? (late ? zonedToUtc(addDays(week, -5), 10 * 60, TZ) : zonedToUtc(addDays(week, -10), 15 * 60, TZ)) : null
+    insert('weeks', {
+      store_id: s.id,
+      week_start: week,
+      status: published ? 'published' : 'draft',
+      published_at: publishedAt,
+      edited_since_publish: 0,
+      first_published_at: publishedAt,
+      first_published_by: published ? team[0].id : null,
+      publish_count: published ? 1 + (s.id % 2) : 0,
+      edit_count: 40 + ((s.id * 7) % 30),
+      build_minutes: 35 + ((s.id * 11) % 50),
+      last_edit_at: publishedAt ?? now - 3 * 86_400_000,
+    })
     const load = new Map<number, number>()
     weekDays(week).forEach((date, di) => {
       const sat = weekdayIndex(date) === 5
@@ -170,14 +203,78 @@ for (const sh of shifts)
 const worked = new Map<string, number>() // userId:storeId:week -> minutes, for approvals
 const forgotDate = weekdayIndex(addDays(today, -1)) === 6 ? addDays(today, -2) : addDays(today, -1)
 const jitter = (seed: number) => ((seed * 7919) % 11) - 5
+// Late clock-ins at Caraway Road: one barista 4 times in the last 30 days (triggers the late follow-up),
+// another twice (doesn't).
+const LATE_PEOPLE = new Map([[storeTeams.get(1)![7].id, 4], [storeTeams.get(1)![9].id, 2]])
+const lateLeft = new Map(LATE_PEOPLE)
+const lateShiftIds = new Set<number>()
+for (const sh of [...shifts].sort((a, b) => b.date.localeCompare(a.date))) {
+  const left = lateLeft.get(sh.userId) ?? 0
+  if (left > 0 && sh.date < today && sh.date >= addDays(today, -30)) (lateShiftIds.add(sh.id), lateLeft.set(sh.userId, left - 1))
+}
+// Attendance (docs/attendance.md): at every store, one no clock-in waiting for review, one late clock-in the
+// manager logged to the record and one disregarded (a shift swap).
+const DAY_MS = 86_400_000
+const NO_SHOW = new Set<number>()
+const REVIEWED = new Map<number, 'logged' | 'disregarded'>()
+for (const s of stores) {
+  const team = storeTeams.get(s.id)!
+  const past = shifts.filter((x) => x.storeId === s.id && x.date <= addDays(today, -3) && x.date >= addDays(today, -16) && x.userId !== team[0].id && !lateShiftIds.has(x.id) && !LATE_PEOPLE.has(x.userId))
+  const used = new Set<number>()
+  const pick = (i: number) => {
+    for (let k = 0; k < past.length; k++) {
+      const x = past[(s.id * 7 + i * 13 + k) % past.length]
+      if (!used.has(x.userId)) return used.add(x.userId), x
+    }
+    return null
+  }
+  const ns = pick(0)
+  if (ns) NO_SHOW.add(ns.id)
+  const lg = pick(1)
+  if (lg) REVIEWED.set(lg.id, 'logged')
+  const dg = pick(2)
+  if (dg) REVIEWED.set(dg.id, 'disregarded')
+}
+let flagId = 1
+// Each store's last Touchpoint timecard import (by the regional), through yesterday; its timecard problems below.
+const regionalId = people.find((p) => p.first === 'Nathan' && p.access === 'regional')!.id
+for (const s of stores)
+  insert('touchpoint_imports', { id: s.id, store_id: s.id, user_id: regionalId, kind: 'timecards', from_date: addDays(today, -7), to_date: addDays(today, -1), shifts: 60, unmatched: 0, created_at: zonedToUtc(today, 8 * 60, TZ) - DAY_MS })
+const tcName = (userId: number) => {
+  const p = people.find((x) => x.id === userId)!
+  return `${p.first} ${p.last}`
+}
 for (const sh of shifts) {
   if (sh.date > today) continue
   const startsAt = zonedToUtc(sh.date, sh.start, TZ)
   const endsAt = zonedToUtc(sh.date, sh.end, TZ)
   if (startsAt > now) continue
-  const inAt = startsAt + jitter(sh.id) * 60_000
+  // Flags are found when the Touchpoint import runs, the day after.
+  const foundAt = Math.min(now - 3_600_000, zonedToUtc(addDays(sh.date, 1), 9 * 60, TZ))
+  if (NO_SHOW.has(sh.id)) {
+    insert('attendance_flags', { id: flagId++, store_id: sh.storeId, user_id: sh.userId, shift_id: sh.id, date: sh.date, kind: 'no_show', scheduled_at: startsAt, clock_in_at: null, minutes_late: 0, status: 'open', created_at: foundAt })
+    continue // never clocked in
+  }
+  const lateNow = lateShiftIds.has(sh.id) || REVIEWED.has(sh.id)
+  const inAt = startsAt + (lateNow ? 8 + (sh.id % 4) * 4 : jitter(sh.id)) * 60_000
+  if (lateNow) {
+    const review = REVIEWED.get(sh.id)
+    const id = flagId++
+    const mgr = storeTeams.get(sh.storeId)![0].id
+    const decided = review ? foundAt + DAY_MS : null
+    const minutes = Math.round((inAt - startsAt) / 60_000)
+    insert('attendance_flags', {
+      id, store_id: sh.storeId, user_id: sh.userId, shift_id: sh.id, date: sh.date, kind: 'late', scheduled_at: startsAt, clock_in_at: inAt, minutes_late: minutes,
+      status: review ?? 'open',
+      disregard_reason: review === 'disregarded' ? 'swap' : null,
+      disregard_note: review === 'disregarded' ? 'Swapped to the later shift with a teammate; I approved it by text.' : null,
+      decided_by: review ? mgr : null, decided_at: decided, created_at: foundAt,
+    })
+    if (review === 'logged')
+      insert('attendance_log', { user_id: sh.userId, store_id: sh.storeId, date: sh.date, kind: 'late', text: `Clocked in ${minutes} min late on ${fmtDate(sh.date, true)} (scheduled ${fmtMinutesOfDay(sh.start)}, clocked in ${fmtMinutesOfDay(sh.start + minutes)}).`, comment: 'Talked with them about leaving earlier.', flag_id: id, created_by: mgr, created_at: decided })
+  }
   const pun = (type: string, at: number, extra: Record<string, unknown> = {}) =>
-    insert('punches', { user_id: sh.userId, store_id: sh.storeId, type, at, break_paid: null, source: 'kiosk', device_id: null, deleted_at: null, created_at: at, ...extra })
+    insert('punches', { user_id: sh.userId, store_id: sh.storeId, type, at, break_paid: null, source: 'touchpoint', external_id: `seed-${sh.id}`, device_id: null, deleted_at: null, created_at: at, ...extra })
   pun('clock_in', inAt)
   const mid = startsAt + (endsAt - startsAt) / 2
   const len = sh.end - sh.start
@@ -190,11 +287,45 @@ for (const sh of shifts) {
   // A late store also left one open at the end of the pay period.
   const firstOnDay = sh.userId === shifts.find((x) => x.storeId === sh.storeId && x.date === sh.date)?.userId
   const forgot = firstOnDay && (sh.date === forgotDate || (LATE_STORES[1] === sh.storeId && sh.date === addDays(payPeriod.end, -1)))
+  if (forgot && sh.date === forgotDate)
+    insert('touchpoint_flags', { store_id: sh.storeId, import_id: sh.storeId, user_id: sh.userId, date: sh.date, kind: 'missed_out', text: `${tcName(sh.userId)} clocked in ${fmtDate(sh.date, true)} at ${fmtMinutesOfDay(sh.start)} and has no clock-out. Likely a missed clock-out; fix the time before payroll.` })
+  if (REVIEWED.get(sh.id) === 'disregarded')
+    insert('touchpoint_flags', { store_id: sh.storeId, import_id: sh.storeId, user_id: sh.userId, date: sh.date, kind: 'edit', text: `${tcName(sh.userId)}'s ${fmtDate(sh.date, true)} shift was edited on ${fmtDate(addDays(sh.date, 1), true)} to ${fmtMinutesOfDay(sh.start + 60)}–${fmtMinutesOfDay(sh.end)}.` })
   if (endsAt < now && !forgot) {
     const outAt = endsAt + jitter(sh.id + 3) * 60_000
     pun('clock_out', outAt)
     const key = `${sh.userId}:${sh.storeId}:${mondayOf(sh.date)}`
     worked.set(key, (worked.get(key) ?? 0) + Math.round((outAt - inAt - breakMs) / 60_000))
+  }
+}
+
+// ---- Manager admin time (docs/manager-admin-time.md) ----
+// Each store manager does admin work on Tuesdays and Thursdays after their shift. The two oldest weeks are
+// approved by Nathan; last week waits for him (some stores already approved). At the first store, one entry
+// overlaps in-store time and one was added days later.
+{
+  const thisWeek = mondayOf(today)
+  const NOTES = ['Weekly order and invoices', 'Interviews', 'Bank deposit and change order', 'Manager meeting at HQ', 'Schedule and payroll review', 'Trainee check-ins and paperwork']
+  let id = 1
+  for (const s of stores) {
+    const m = storeTeams.get(s.id)![0]
+    for (const [k, w] of [0, 1, 2, 3].map((i) => [i, addDays(thisWeek, -7 * (3 - i))] as const)) {
+      let minutes = 0
+      for (const d of [1, 3].map((n) => addDays(w, n))) {
+        if (d >= today) continue
+        const sh = shifts.find((x) => x.userId === m.id && x.date === d)
+        const overlap = !!sh && s.id === 1 && w === addDays(thisWeek, -7) && d === addDays(w, 1)
+        const start = sh ? (overlap ? sh.end - 60 : sh.end + 30) : 10 * 60
+        const end = Math.min(start + 90 + ((s.id + k) % 3) * 30, 23 * 60)
+        const inAt = zonedToUtc(d, start, TZ)
+        const late = s.id === 1 && w === addDays(thisWeek, -7) && d === addDays(w, 3)
+        const created = late ? zonedToUtc(addDays(d, 3), 9 * 60, TZ) : inAt
+        insert('admin_time', { id: id++, user_id: m.id, store_id: s.id, date: d, in_at: inAt, out_at: zonedToUtc(d, end, TZ), note: NOTES[(s.id + k * 2 + Number(d.slice(-2))) % NOTES.length], live: late ? 0 : 1, created_at: created, updated_at: created })
+        minutes += end - start
+      }
+      const approved = k < 2 || (k === 2 && s.id % 3 === 0)
+      if (approved && minutes) insert('admin_time_weeks', { user_id: m.id, week_start: w, approved_by: regionalId, approved_at: zonedToUtc(addDays(w, 8), 10 * 60, TZ), minutes })
+    }
   }
 }
 
@@ -259,6 +390,45 @@ for (const s of stores) {
   insert('time_off', { id: toId++, user_id: c.id, store_id: s.id, start_date: addDays(nextWeek, 14), end_date: addDays(nextWeek, 18), type: 'unpaid', note: 'Vacation', status: 'approved', created_by: c.id, created_at: now - 9 * 86_400_000, decided_by: team[0].id, decided_at: now - 8 * 86_400_000, decision_note: null })
 }
 
+// ---- History for the manager report: promotions out of Trainee, people who left, manager changes ----
+{
+  const REASONS = ['quit', 'let_go', 'no_show', 'moved', 'school', 'quit', 'other'] as const
+  const change = (userId: number, storeId: number, from: string, to: string, date: string) =>
+    insert('role_changes', { user_id: userId, store_id: storeId, from_role: from, to_role: to, date, created_by: null, created_at: now })
+  for (const s of stores) {
+    const team = storeTeams.get(s.id)!
+    // Each store promotes Trainees at its own pace (about 3 to 9 weeks).
+    const pace = 21 + ((s.id * 9) % 40)
+    team.forEach((p, i) => {
+      if (i < 2 || p.role === 'trainee' || !p.hire || p.hire < addDays(today, -730)) return
+      change(p.id, s.id, 'trainee', 'barista', addDays(p.hire, pace + ((i * 5) % 15)))
+    })
+    // People who've left in the last year (more at some stores than others).
+    const n = 2 + ((s.id * 7) % 5)
+    for (let k = 0; k < n; k++) {
+      const hire = addDays(today, -(60 + ((s.id * 31 + k * 47) % 300)))
+      const stayed = Math.min(8 + ((s.id * 13 + k * 29) % 200), daysBetween(hire, today) - 1)
+      const asTrainee = stayed < pace
+      const first = FIRST[(nameSeq * 17 + 5) % FIRST.length]
+      const last = LAST[(nameSeq * 13 + Math.floor(nameSeq / LAST.length) * 7 + 11) % LAST.length]
+      nameSeq++
+      const p = addPerson(
+        { first, last, role: asTrainee ? 'trainee' : 'barista', access: 'crew', storeId: s.id, wage: 1150, hire, pin: null },
+        { leftDate: addDays(hire, stayed), leftReason: REASONS[(s.id + k) % REASONS.length] },
+      )
+      if (!asTrainee) change(p.id, s.id, 'trainee', 'barista', addDays(hire, pace))
+    }
+    // Who managed the store when. Conway changed managers 5 months ago.
+    const manager = team[0]
+    if (s.id === 2) {
+      const since = addDays(today, -152)
+      const prev = addPerson({ first: 'Dana', last: 'Whitfield', role: 'manager', access: 'manager', storeId: s.id, wage: 1900, hire: addDays(today, -900), pin: null }, { leftDate: since, leftReason: 'moved' })
+      insert('store_managers', { store_id: s.id, user_id: prev.id, start_date: prev.hire, end_date: since })
+      insert('store_managers', { store_id: s.id, user_id: manager.id, start_date: since, end_date: null })
+    } else insert('store_managers', { store_id: s.id, user_id: manager.id, start_date: manager.hire, end_date: null })
+  }
+}
+
 // ---- Follow-ups and a raise request at each store ----
 for (const s of stores) {
   const team = storeTeams.get(s.id)!
@@ -268,6 +438,19 @@ for (const s of stores) {
     const p = team[4]
     insert('raise_requests', { user_id: p.id, store_id: s.id, requested_by: team[0].id, from_role: 'animal', to_role: 'shift_leader', from_wage_cents: p.wage, to_wage_cents: (p.wage ?? 0) + 125, note: 'Has been running Saturday closes on their own and training new hires. Ready to lead.', status: 'pending', decided_by: null, decided_at: null, decision_note: null, created_at: now - 2 * 86_400_000 })
   }
+}
+
+// ---- Raise checks (decided Dec 10, 2026): one person at the first store was told to wait twice; the job creates the rest ----
+{
+  const team = storeTeams.get(1)!
+  // Someone at the same role and wage for well over a year, so the earlier checks fall inside it.
+  // (hired over 2 years ago, so no promotion is recorded, and last raised 14 months ago).
+  const p = team.find((x, i) => i > 0 && x.hire && daysBetween(x.hire, today) > 760) ?? team[1]
+  sql.push(`UPDATE users SET last_raise_date = '${addDays(today, -420)}' WHERE id = ${p.id};`)
+  const day = 86_400_000
+  insert('follow_ups', { user_id: p.id, store_id: 1, kind: 'raise_check', audience: 'manager', note: 'Raises are based on performance: recommend a raise or promotion, or wait and look again later.', due_date: addDays(today, -95), done_at: now - 95 * day, done_by: team[0].id, decision: 'wait', outcome: `Wait until ${fmtDate(addDays(today, -35))}: Needs to learn Hot Bar before a raise.`, created_by: null, created_at: now - 100 * day })
+  insert('follow_ups', { user_id: p.id, store_id: 1, kind: 'raise_check', audience: 'manager', note: 'Waited once. Last time: “Needs to learn Hot Bar before a raise.” Look again: recommend a raise or promotion, or wait.', due_date: addDays(today, -35), done_at: now - 34 * day, done_by: team[0].id, decision: 'wait', outcome: `Wait until ${fmtDate(addDays(today, 5))}: Learning Hot Bar; late three times last month.`, created_by: team[0].id, created_at: now - 95 * day })
+  insert('follow_ups', { user_id: p.id, store_id: 1, kind: 'raise_check', audience: 'manager', note: 'Waited 2 times in a row. Last time: “Learning Hot Bar; late three times last month.” Look again: recommend a raise or promotion, or wait.', due_date: addDays(today, 5), done_at: null, created_by: team[0].id, created_at: now - 34 * day })
 }
 
 // ---- Headquarters: clocked days so far this week, a day added later, notes, and time off ----
@@ -303,6 +486,58 @@ for (const s of stores) {
   offRow(nathan, addDays(today, 1), addDays(today, 2), 'paid', 'Family trip')
 }
 
+// ---- Store calendar: Christmas Eve special hours, Christmas Day and New Year's Day closed ----
+{
+  const nathan = people.find((p) => p.first === 'Nathan')!
+  const year = today <= `${today.slice(0, 4)}-12-25` ? Number(today.slice(0, 4)) : Number(today.slice(0, 4)) + 1
+  const holidays = [
+    { id: 1, name: 'Christmas Eve', type: 'special', start: `${year}-12-24`, open: 330, close: 840, note: 'Close at 2p. Last drinks at 1:45p.', daysAgo: 3 },
+    { id: 2, name: 'Christmas Day', type: 'closed', start: `${year}-12-25`, open: null, close: null, note: null, daysAgo: 3 },
+    { id: 3, name: "New Year's Day", type: 'closed', start: `${year + 1}-01-01`, open: null, close: null, note: null, daysAgo: 1 },
+  ] as const
+  const fmtShort = (m: number) => fmtMinutesOfDay(m, true)
+  const dow = (d: string) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][weekdayIndex(d)]
+  const monthDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  let alertId = 1
+  for (const h of holidays) {
+    const at = now - h.daysAgo * 86_400_000
+    insert('store_exceptions', { id: h.id, name: h.name, type: h.type, start_date: h.start, end_date: h.start, open_min: h.open, close_min: h.close, note: h.note, created_by: nathan.id, created_at: at, deleted_by: null, deleted_at: null })
+    const what = h.type === 'closed' ? 'store closed all day' : `special hours ${fmtShort(h.open!)}–${fmtShort(h.close!)}`
+    const text = `${h.name} (${dow(h.start)}, ${monthDay(h.start)}): ${what}.${h.note ? ` ${h.note}` : ''}`
+    for (const st of stores) {
+      insert('store_exception_stores', { exception_id: h.id, store_id: st.id })
+      // Christmas alerts were acknowledged at odd-numbered stores; New Year's is new everywhere.
+      const acked = h.id !== 3 && st.id % 2 === 1
+      const manager = storeTeams.get(st.id)![0]
+      insert('store_alerts', { id: alertId++, store_id: st.id, kind: h.type, text, related_date: h.start, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
+    }
+  }
+  // Promo days (docs/promos.md): one this week at every store, one next week with a rush window at the first five stores.
+  const notSunday = (d: string) => (weekdayIndex(d) === 6 ? addDays(d, 1) : d)
+  const p1 = notSunday(addDays(today, 1))
+  const p2 = addDays(mondayOf(today), 10) // next Thursday
+  const promos: (PromoInput & { id: number; storeIds: number[]; daysAgo: number })[] = [
+    { id: 1, name: 'Peppermint menu launch', details: 'New seasonal menu launches with a social media push. Expect a steady morning rush and lots of first-time orders.', startDate: p1, endDate: p1, rushStartMin: null, rushEndMin: null, extraStaff: null, storeIds: stores.map((st) => st.id), daysAgo: 4 },
+    { id: 2, name: 'Double rewards', details: 'Rewards members earn double points both days. The app push goes out at 6:45 AM, so plan for a big breakfast line.', startDate: p2, endDate: addDays(p2, 1), rushStartMin: 7 * 60, rushEndMin: 10 * 60, extraStaff: 2, storeIds: stores.slice(0, 5).map((st) => st.id), daysAgo: 1 },
+  ]
+  for (const p of promos) {
+    const at = now - p.daysAgo * 86_400_000
+    insert('promos', { id: p.id, name: p.name, details: p.details, start_date: p.startDate, end_date: p.endDate, rush_start_min: p.rushStartMin, rush_end_min: p.rushEndMin, extra_staff: p.extraStaff, created_by: nathan.id, created_at: at, updated_by: null, updated_at: null, deleted_by: null, deleted_at: null })
+    for (const storeId of p.storeIds) {
+      insert('promo_stores', { promo_id: p.id, store_id: storeId })
+      const acked = p.id === 1 && storeId % 2 === 1
+      const manager = storeTeams.get(storeId)![0]
+      insert('store_alerts', { id: alertId++, store_id: storeId, kind: 'promo', text: promoAlertText(p), related_date: p.startDate, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
+    }
+  }
+  // A shift already built on Christmas Eve that runs past the special hours, so the "fix before publishing" flag has something to show.
+  const crew1 = storeTeams.get(1)![4]
+  const eve = `${year}-12-24`
+  if (eve >= today) insert('shifts', { id: 900_001, store_id: 1, user_id: crew1.id, date: eve, starts_at: zonedToUtc(eve, 15 * 60, TZ), ends_at: zonedToUtc(eve, 21 * 60, TZ), segments: JSON.stringify([{ position: 'window', minutes: 360 }]), note: null, created_at: now })
+}
+
+// Same role and wage since: the latest of hire, last raise and last promotion (as migration 0010 backfills).
+sql.push("UPDATE users SET grade_since = NULLIF(MAX(COALESCE(hire_date, ''), COALESCE(last_raise_date, ''), COALESCE((SELECT MAX(date) FROM role_changes WHERE role_changes.user_id = users.id), '')), '');")
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')
 console.log(`seed.sql: ${stores.length} stores, ${people.length} people, ${shifts.length} shifts. Today is ${today}.`)
 console.log('Demo PINs: each store team uses 1001 (manager) through 1012 (newest trainee).')

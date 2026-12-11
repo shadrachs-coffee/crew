@@ -89,6 +89,8 @@ Role (job title) and access level are separate fields. For example, an Admin may
 - Touchpoint stays the time clock in the shops. Store hours reach Crew through the **Touchpoint Timecard Audit Log import** (`docs/touchpoint-import.md`), and that import feeds timesheets, attendance and payroll for store staff.
 - Crew's own clock-in is for HQ staff and for managers' admin time only. Both use the self clock-in on their own device (the pattern already built for HQ).
 - A manager's in-shop (Touchpoint) and admin (Crew) time must not overlap. Flag any overlap for review.
+- **Manager admin time** (`docs/manager-admin-time.md`, built Dec 10, 2026): store managers clock in from their own device for work away from the shop (required note); entries overlapping Touchpoint in-shop time are flagged; the Regional Manager approves each Mon–Sun week; approved time is added to the manager's payroll hours. Changing an approved week sends it back. Open questions (who else logs it, overtime, rate, deadline) have defaults in `settings.adminTime`; confirm with Robby.
+- **Attendance** *(decided by Dustin, Dec 10, 2026; `docs/attendance.md`)*: after each Touchpoint timecard import, published shifts are checked for **late** clock-ins (more than 5 minutes) and **no clock-ins** (only on days with timecards; never closed days or approved time off). Store managers review them on the **Attendance** page: **Log** to the employee's attendance record (kept for good, shown 90 days, plus manual notes) or **Disregard** with a reason and explanation; Undo is allowed. No texts. Crew don't see attendance in v1. A store manager's own flags go to their regional.
 - **The store tablet kiosk below is already built but is not the store time clock.** Don't build more on it. Robby decides whether to remove it or keep it for something else.
 
 The original tablet design, kept for reference:
@@ -106,11 +108,13 @@ The original tablet design, kept for reference:
 - Build up to **13 weeks ahead**.
 - Every shift has a position. **Hybrid shifts** split one shift across several positions in sequence (e.g., 3 hrs Window, then 5 hrs Hot Bar).
 - Weeks are **draft** or **published**. Show "edited since publishing" after changes.
+- **Publishing deadline** *(decided by Dustin, Dec 10, 2026)*: two weeks are always published ahead; each week is due **Saturday 7 PM, 9 days before it starts** (settings `scheduling.publishDaysBefore` / `publishDeadlineMinutes`). Store managers see overdue / next-due banners and get a text 24 hours before. A missed deadline is logged as late (audit log + `schedule_notices`) and shows on the regional overview; no text to the regional. Publishing is never blocked; on time is judged by the first publish. See `docs/schedule-deadlines.md`.
 - Copy last week; clear a week; filter by role.
 - Daily coverage count per position; flag positions with nobody on them.
 - Weekly hours per person; warn over 40 hours.
 - Hard rules: no overlapping shifts, no shifts on approved time off, 12-hour max per shift.
-- Shifts may start before opening and end after closing (prep and cleanup). Exact limits TBD.
+- Shifts may start up to 60 min before opening and end up to 60 min after closing (prep and cleanup); further is a warning. No shifts on closed days.
+- **Store calendar** (`docs/store-calendar.md`): Regional Managers and Admins set regular hours per weekday, holidays and special hours for their stores; store managers get alerts (Got it) and a text for closures and special hours.
 
 - **Availability** (Me → Availability): each person's weekly Mon–Sat availability (a day can be split into up to 3 blocks, e.g. 5:30a–10a and 1p–10p for students), max hours per day, and hours wanted per week. Set once directly; later changes are requests the store manager approves or denies (deny needs a note). Scheduling outside availability is a soft warning, not a block.
 - **Position & shift preferences:** Favorite / Fine / Rather not per position, plus mornings / evenings / no preference. Employees or managers change them any time; shown on the schedule and team list. Not guarantees.
@@ -123,19 +127,25 @@ The original tablet design, kept for reference:
 - Show schedule conflicts on each request.
 
 ### 5. Team, reviews, raises, follow-ups
-- Team list: hire date, role, wage, next review, next raise.
+- Team list: hire date, role, wage, next review, next raise check.
 - Default timing (configurable, not hard-coded):
-  - Trainees: review and raise-eligible at 90 days
-  - Everyone else: review every 180 days, raise-eligible every 365 days
+  - Trainees: review and raise check at 90 days
+  - Everyone else: review every 180 days, raise check after 365 days at the same role and wage
   - Show as "due" 14 days ahead
-- Follow-ups: employee, note, due date, done.
+- Follow-ups: employee, note, due date, done (with an optional outcome note). Managers add their own any time.
+- **Automatic follow-ups** *(decided by Dustin, Dec 10, 2026)*, created for the store manager with a summary of the employee (role, tenure, hours scheduled vs worked, late clock-ins, timecard problems, preferences, earlier follow-ups):
+  - Trainees: every 2 weeks (the first 2 weeks after hire; the next is scheduled when one is done).
+  - Animals, Shift Leaders and Assistant Managers: every 2 months (the next is scheduled when one is done).
+  - More than 3 late clock-ins (over 5 min after the scheduled start, from Touchpoint timecards) in any 30 days.
+  - **Raise checks** *(decided by Dustin, Dec 10, 2026)*: raises are based on performance, not time in grade. After 90 days (Trainees) or 365 days (everyone else) at the same role and wage (`users.grade_since`: hire, last raise or last promotion), a Raise check follow-up asks the manager to decide. It closes only by **recommending** a raise or promotion (regionals and admins: making the change) or by **Wait**: a required note and a date 30/60/90 days out (up to 180), which creates the next raise check showing that note. A denied recommendation creates a new raise check 60 days out with the regional's note. A store manager's own raise check goes to their Regional Manager (`follow_ups.audience = 'regional'`, hidden from the manager). A Trainee or 2-month check-in within 14 days of a raise check is folded into it. Past-due ones at launch are spread over 4 weeks. Waits are audit-logged; 3+ Waits in a row show on the shop report.
+  - Timing lives in `settings.followUps` (`shared/followups.ts`).
 - **Wages are visible to Store Managers (their store), Regional Managers (their stores), Admins, and the accountant (Corey, the HQ timesheet approver) in the payroll report only.**
 
 ### 6. Raise & promotion approvals
 - Store Managers **cannot** change wages or roles directly. They submit a **recommendation**: new role and/or new wage, plus a required note.
 - It goes to that store's Regional Manager, who can adjust, approve, or deny (denial requires a note).
 - The review screen shows the change, % increase, manager's note, and the employee's report card.
-- Approval updates wage, role, and last-raise date.
+- Approval updates wage, role, last-raise date and `grade_since`, and starts a new raise check period. Recommending closes the open raise check.
 - Managers can't recommend themselves or another Manager. Those go to the Regional Manager.
 - Changes made by a Regional Manager go to an Admin for approval (to confirm, see Open questions).
 
@@ -158,19 +168,23 @@ The original tablet design, kept for reference:
 ### 9. Regional overview
 - Per store: sales, sales per labor hour, labor cost %, average ticket, service time, labor hours, open manager items.
 - Store comparison and top performers across assigned stores.
+- **Manager report** *(requested by Dustin, Dec 10, 2026)*: per Store Manager, for Regional Managers (their stores) and Admins only, never the store managers themselves. Shows average time as a Trainee (hire to first promotion), Trainees now and how long, Trainees who left, and turnover (people who left ÷ average team size, per year, with reasons and how many left in their first 90 days), compared with the average across the viewer's stores. Each promotion or departure counts for whoever was Store Manager that day (`store_managers`). Deactivating someone requires their last day and a reason. Moves between stores aren't counted as turnover yet. Math in `shared/managerStats.ts`.
+- **Shop report** *(decided by Dustin, Dec 10, 2026)*: a scorecard per store for Regional Managers (their stores) and Admins, never store managers. Manager tasks, scheduling, timecards, trend and team checks rated On track / Watch / Behind / No data, a Needs attention list and a Copy summary (no automatic sends). Thresholds in `settings.shopReport` (revised by Dustin Dec 10: rates where store size matters, at least 3 items before rating a response time, holiday and promo weeks skipped, build time not rated, stores show New for their first 4 weeks; tune from real data). See `docs/shop-report.md`; rules in `shared/shopReport.ts`.
 
 ### 10. Notifications (text)
-- Schedule published, time-off decision, new raise request for a regional, missed punch for a manager.
+- Schedule published, time-off decision, missed punch for a manager.
+- **Regional Managers are never texted** *(decided by Dustin, Dec 10, 2026)*. Everything for them (raise requests, late payroll, admin time to approve, late schedules) is in Crew: nav counts, the Regional page and reports. `notify()` skips anyone with Regional access.
 
 ### 11. Payroll export
 - **Pay periods:** every two weeks, paid Fridays (e.g., Dec 11 and Dec 25, 2026). A payday pays the two Mon–Sun weeks ending the Sunday before (Dec 11 pays Nov 23 – Dec 6). Settings: `payroll`.
 - **Deadline:** store managers approve every timesheet and fix missing clock-outs, and HQ staff close out their own time, by **Tuesday 12:00 PM** of payday week.
-- Reminders go to managers (and HQ staff with open time) Monday and Tuesday at 8 AM. At the deadline, any location not finalized is **logged as late** (audit log + `pay_period_notices`) and its Regional Manager is texted; Corey is texted for HQ. Late stays marked even after it's finished.
+- Reminders go to managers (and HQ staff with open time) Monday and Tuesday at 8 AM. At the deadline, any location not finalized is **logged as late** (audit log + `pay_period_notices`) and shows on its Regional Manager's payroll report and overview (no text); Corey is texted for HQ. Late stays marked even after it's finished.
 - **Payroll report:** Corey (accountant) and admins see every location's status and hours per person per week and export all locations as one CSV. Regionals see their stores; managers see a banner on their dashboard.
 - Export approved hours per pay period. The payroll provider and format are TBD. Build the export so the format can be added later without reworking timesheets.
 
 ### 12. Promo days *(proposed by Dustin, confirm scope with Robby)*
-- Regional Managers enter promo days for their stores. Managers are alerted, the schedule grid highlights the day, and crew members see the promo on My schedule.
+- Regional Managers enter promo days for their stores (Admins: any stores). Managers are alerted, the schedule grid highlights the day, and crew members see the promo on My schedule.
+- *Decided by Dustin, Dec 10, 2026:* promos can be edited; optional rush window and extra-staff fields; no texts to crew; past and removed promos are kept.
 - Full spec: **`docs/promos.md`**. Read it before building anything that touches promos, store hours/holidays alerts, or the employee schedule view.
 
 ---
@@ -207,7 +221,7 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 6. **Regional assignments** for each store. For now Nathan Maddox oversees all of them.
 7. **Admin approval:** do Regional Managers' wage/role changes need Admin approval?
 8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?
-9. **Shift limits around opening hours:** how early before opening and how late after closing.
+9. ~~**Shift limits around opening hours.**~~ Decided Dec 10, 2026: 60 minutes each side, beyond that a warning (`docs/store-calendar.md`).
 10. **When I Work export:** what can be exported and in what format.
 11. **Touchpoint export:** need a real sample file.
 12. **Report card weights and review/raise timing:** placeholders above.

@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { DeadlineBanner } from '../ui/DeadlineBanner'
+import { deadlineText } from '../../../shared/deadlines'
 import { useLocation } from 'wouter'
 import { POSITION_LABEL, ROLE_LABEL } from '../../../shared/constants'
 import { fmtDate, fmtDateLong, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
@@ -6,16 +9,19 @@ import { api, useAction, useApi, type FollowUp, type MissedPunch, type RaiseRequ
 import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar, Stat, toast } from '../ui/kit'
 import { PayPeriodBanner } from './Payroll'
 import { AvailabilityRequestsPanel } from './Availability'
+import { StoreCalendarPanel } from './Calendar'
+import { FollowUpModal, KindPill } from './FollowUps'
 
 interface Dash {
   store: Store
   today: string
   timeOff: TimeOffRequest[]
   reviewsDue: { id: number; name: string; role: string | null; nextReview: string; reviewDue: 'due' | 'overdue' }[]
-  raisesDue: { id: number; name: string; role: string | null; nextRaise: string; raiseDue: 'due' | 'overdue' }[]
   followUps: FollowUp[]
   raiseRequests: RaiseRequest[]
   missed: MissedPunch[]
+  attendanceOpen: number
+  noShowsOpen: number
   onTheClock: { userId: number; name: string; state: 'in' | 'break'; since: number }[]
   todayShifts: (Shift & { name: string })[]
 }
@@ -25,6 +31,8 @@ interface WeekStatus {
   status: 'empty' | 'draft' | 'published'
   shiftCount: number
   editedSincePublish: boolean
+  deadline: { date: string; minutes: number; at: number }
+  onTime: boolean | null
 }
 
 export function DashboardPage() {
@@ -33,7 +41,7 @@ export function DashboardPage() {
   const q = useApi<Dash>(store ? `/dashboard?storeId=${store.id}` : null, { refetchInterval: 60_000 })
   const weeks = useApi<WeekStatus[]>(store ? `/schedule/weeks?storeId=${store.id}` : null)
   const review = useAction((id: number) => api(`/team/${id}/review`, { body: {} }))
-  const done = useAction((id: number) => api(`/follow-ups/${id}/done`, { body: {} }))
+  const [openFollowUp, setOpenFollowUp] = useState<number | null>(null)
   if (!store) return <Empty title="No store assigned">Ask an admin to assign you to a store.</Empty>
   if (q.isLoading || !q.data) return <Loading />
   const d = q.data
@@ -43,12 +51,15 @@ export function DashboardPage() {
     <div className="animate-fade-in">
       <PageHeader title={store.name} subtitle={fmtDateLong(d.today)} actions={<Button variant="primary" icon="calendar" onClick={() => navigate('/schedule')}>Open schedule</Button>} />
 
+      <DeadlineBanner storeId={store.id} />
       <PayPeriodBanner storeId={store.id} />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <StoreCalendarPanel storeId={store.id} />
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-6">
         <Stat label="Time off requests" value={d.timeOff.length} attention={d.timeOff.length > 0} onClick={() => navigate('/time-off')} />
         <Stat label="Missed punches" value={d.missed.length} attention={d.missed.length > 0} onClick={() => navigate('/timesheets')} />
+        <Stat label="Attendance to review" value={d.attendanceOpen} sub={d.noShowsOpen ? `${d.noShowsOpen} no clock-in${d.noShowsOpen === 1 ? '' : 's'}` : 'Late clock-ins'} attention={d.attendanceOpen > 0} onClick={() => navigate('/attendance')} />
         <Stat label="Reviews due" value={d.reviewsDue.length} sub="Within 14 days" />
-        <Stat label="Raises due" value={d.raisesDue.length} sub="Eligible within 14 days" />
+        <Stat label="Raise checks due" value={d.followUps.filter((f) => f.kind === 'raise_check').length} sub="Within 7 days" />
         <Stat label="Follow-ups due" value={followDue.length} />
       </div>
 
@@ -60,7 +71,7 @@ export function DashboardPage() {
               key={w.week}
               type="button"
               onClick={() => navigate(`/schedule?week=${w.week}`)}
-              title={fmtWeek(w.week)}
+              title={`${fmtWeek(w.week)} · due ${deadlineText(w.deadline)}${w.onTime === false ? ' · published late' : w.onTime ? ' · published on time' : ''}`}
               className="flex cursor-pointer flex-col gap-1 rounded-lg border border-line px-2 py-1.5 text-left transition-colors hover:bg-hover"
             >
               <span className="text-[11px] tabular-nums text-faint">{i === 0 ? 'This wk' : fmtDate(w.week)}</span>
@@ -69,6 +80,7 @@ export function DashboardPage() {
                 style={{ background: w.status === 'published' ? (w.editedSincePublish ? 'var(--status-pending)' : 'var(--status-success)') : w.status === 'draft' ? 'var(--status-neutral)' : 'var(--bg-sunken)' }}
               />
               <span className="text-[11px] text-muted">{w.status === 'published' ? (w.editedSincePublish ? 'Edited' : 'Published') : w.status === 'draft' ? 'Draft' : 'Empty'}</span>
+              {w.onTime === false && <span className="text-[11px] font-medium text-accent">Late</span>}
             </button>
           ))}
         </div>
@@ -117,9 +129,9 @@ export function DashboardPage() {
                 ))}
               </div>
             )}
-            {(d.reviewsDue.length > 0 || d.raisesDue.length > 0) && (
+            {d.reviewsDue.length > 0 && (
               <div className="flex flex-col gap-2">
-                <Eyebrow>Reviews & raises</Eyebrow>
+                <Eyebrow>Reviews</Eyebrow>
                 {d.reviewsDue.map((r) => (
                   <Row
                     key={`rv${r.id}`}
@@ -128,16 +140,22 @@ export function DashboardPage() {
                     actions={<Button size="sm" loading={review.isPending && review.variables === r.id} onClick={() => review.mutate(r.id, { onSuccess: () => toast(`Review marked done for ${r.name}.`) })}>Mark done</Button>}
                   />
                 ))}
-                {d.raisesDue.map((r) => (
-                  <Row key={`rs${r.id}`} title={r.name} meta={`Raise-eligible ${fmtDate(r.nextRaise)}`} actions={<Button size="sm" onClick={() => navigate(`/team?person=${r.id}`)}>Recommend</Button>} />
-                ))}
               </div>
             )}
             {d.followUps.length > 0 && (
               <div className="flex flex-col gap-2">
                 <Eyebrow>Follow-ups</Eyebrow>
                 {d.followUps.map((f) => (
-                  <Row key={f.id} title={f.name} meta={<span className={cx(f.dueDate < d.today && 'text-accent')}>{`Due ${fmtDate(f.dueDate)} · ${f.note}`}</span>} actions={<Button size="sm" icon="check" onClick={() => done.mutate(f.id)}>Done</Button>} />
+                  <Row
+                    key={f.id}
+                    title={
+                      <span className="flex flex-wrap items-center gap-2">
+                        {f.name} <KindPill kind={f.kind} />
+                      </span>
+                    }
+                    meta={<span className={cx(f.dueDate < d.today && 'text-accent')}>{`Due ${fmtDate(f.dueDate)} · ${f.note}`}</span>}
+                    actions={<Button size="sm" onClick={() => setOpenFollowUp(f.id)}>Open</Button>}
+                  />
                 ))}
               </div>
             )}
@@ -154,10 +172,11 @@ export function DashboardPage() {
                 ))}
               </div>
             )}
-            {d.missed.length + d.timeOff.length + d.reviewsDue.length + d.raisesDue.length + d.followUps.length === 0 && <Empty title="All caught up" />}
+            {d.missed.length + d.timeOff.length + d.reviewsDue.length + d.followUps.length === 0 && <Empty title="All caught up" />}
           </div>
         </Panel>
       </div>
+      {openFollowUp != null && <FollowUpModal id={openFollowUp} onClose={() => setOpenFollowUp(null)} />}
     </div>
   )
 }

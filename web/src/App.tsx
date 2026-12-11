@@ -15,7 +15,13 @@ import { SettingsPage } from './pages/Settings'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
+import { ManagerReportPage } from './pages/ManagerReport'
+import { ShopReportPage } from './pages/ShopReport'
+import { AttendancePage } from './pages/Attendance'
+import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
+import { TouchpointPage } from './pages/Touchpoint'
+import { StoreCalendarPage } from './pages/Calendar'
 
 // ---------------------------------------------------------------------------
 // Session + selected store
@@ -96,13 +102,19 @@ function Authed() {
           {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
           {(ctx.isOverseer || ctx.me.hq.approver) && <Route path="/payroll-report" component={PayrollReportPage} />}
+          {ctx.isOverseer && <Route path="/manager-report" component={ManagerReportPage} />}
+          {ctx.isOverseer && <Route path="/shop-report" component={ShopReportPage} />}
+          {ctx.me.adminTime && <Route path="/admin-time" component={AdminTimePage} />}
           <Route path="/my" component={MySchedulePage} />
           <Route path="/my/time-off" component={MyTimeOffPage} />
           <Route path="/my/hours" component={MyHoursPage} />
           {ctx.isManager && (
             <>
               <Route path="/dashboard" component={DashboardPage} />
+              <Route path="/attendance" component={AttendancePage} />
               <Route path="/schedule" component={SchedulePage} />
+              <Route path="/calendar" component={StoreCalendarPage} />
+              <Route path="/touchpoint" component={TouchpointPage} />
               <Route path="/time-off" component={TimeOffPage} />
               <Route path="/timesheets" component={TimesheetsPage} />
               <Route path="/team" component={TeamPage} />
@@ -141,15 +153,18 @@ interface NavItem {
 function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
   const { me, isManager, isOverseer, store } = useApp()
   const raises = useApi<{ status: string; canDecide?: boolean }[]>(isOverseer ? '/raises?status=' : null)
-  const dash = useApi<{ timeOff: unknown[]; missed: unknown[] }>(isManager && store ? `/dashboard?storeId=${store.id}` : null)
+  const adminTime = useApi<{ toApprove: number }>(isOverseer ? '/admin-time/review' : null)
+  const dash = useApi<{ timeOff: unknown[]; missed: unknown[]; attendanceOpen?: number }>(isManager && store ? `/dashboard?storeId=${store.id}` : null)
   const sections: { title?: string; items: NavItem[] }[] = []
   if (isOverseer) {
     sections.push({
       title: me.user.access === 'admin' ? 'All stores' : 'My stores',
       items: [
-        { href: '/regional', label: 'Overview', icon: 'chart', mobile: true },
+        { href: '/regional', label: 'Overview', icon: 'chart', mobile: true, count: adminTime.data?.toApprove },
         { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
         { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
+        { href: '/shop-report', label: 'Shop report', icon: 'check' },
+        { href: '/manager-report', label: 'Manager report', icon: 'users' },
       ],
     })
   }
@@ -161,7 +176,10 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/schedule', label: 'Schedule', icon: 'calendar', mobile: true },
         { href: '/time-off', label: 'Time off', icon: 'plane', count: dash.data?.timeOff.length, mobile: true },
         { href: '/timesheets', label: 'Timesheets', icon: 'clock', count: dash.data?.missed.length, mobile: true },
+        { href: '/attendance', label: 'Attendance', icon: 'alert', count: dash.data?.attendanceOpen },
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
+        { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
+        ...(isOverseer ? [{ href: '/touchpoint', label: 'Touchpoint import', icon: 'upload' }] : []),
       ],
     })
   }
@@ -181,6 +199,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
       items: [
         { href: '/my', label: 'My schedule', icon: 'calendar', mobile: !isManager },
         { href: '/my/time-off', label: 'My time off', icon: 'plane', mobile: !isManager },
+        ...(me.adminTime ? [{ href: '/admin-time', label: 'Admin time', icon: 'clock' }] : []),
         { href: '/my/availability', label: 'Availability', icon: 'clock' },
         { href: '/my/hours', label: 'My hours', icon: 'clock', mobile: !isManager },
       ],

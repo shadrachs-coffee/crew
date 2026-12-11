@@ -36,6 +36,62 @@
       "when": 1796855308126,
       "tag": "0004_availability_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796923318905,
+      "tag": "0005_store_calendar",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796924748396,
+      "tag": "0006_touchpoint_followups",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796925666224,
+      "tag": "0007_manager_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796934056149,
+      "tag": "0008_promos",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796934694920,
+      "tag": "0009_schedule_deadlines",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796940297401,
+      "tag": "0010_raise_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796941205079,
+      "tag": "0011_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796942519880,
+      "tag": "0012_admin_time",
+      "breakpoints": true
     }
   ]
 }

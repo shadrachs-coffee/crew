@@ -1,3 +1,6 @@
+import { DEFAULT_FOLLOW_UP_RULES, type FollowUpRules } from './followups'
+import { DEFAULT_SHOP_REPORT, type ShopReportSettings } from './shopReport'
+import { DEFAULT_ADMIN_TIME, type AdminTimeSettings } from './adminTime'
 export const POSITIONS = ['window', 'hot_bar', 'middle', 'line_buster', 'floater'] as const
 export type Position = (typeof POSITIONS)[number]
 export const POSITION_LABEL: Record<Position, string> = {
@@ -16,6 +19,18 @@ export const POSITION_SHORT: Record<Position, string> = {
 }
 
 // In order of seniority.
+/** Why someone left (asked when they're deactivated). */
+export const LEFT_REASONS = ['quit', 'let_go', 'no_show', 'moved', 'school', 'other'] as const
+export type LeftReason = (typeof LEFT_REASONS)[number]
+export const LEFT_REASON_LABEL: Record<LeftReason, string> = {
+  quit: 'Quit',
+  let_go: 'Let go',
+  no_show: 'Stopped showing up',
+  moved: 'Moved away',
+  school: 'Left for school',
+  other: 'Other',
+}
+
 export const ROLES = ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager', 'manager'] as const
 export type Role = (typeof ROLES)[number]
 export const ROLE_LABEL: Record<Role, string> = {
@@ -60,8 +75,10 @@ export interface Settings {
     weeksAhead: number
     maxShiftMinutes: number
     weeklyOvertimeMinutes: number // Open question 4
-    minutesBeforeOpen: number | null // Open question 9 (null = no limit yet)
+    minutesBeforeOpen: number | null // Decided Dec 10, 2026: 60. Beyond this is a warning, not a block. Null = no limit
     minutesAfterClose: number | null
+    publishDaysBefore: number // Decided Dec 10, 2026: each week is due the Saturday 9 days before it starts (docs/schedule-deadlines.md)
+    publishDeadlineMinutes: number // … at 7:00 PM store time
   }
   breaks: {
     defaultPaid: boolean // Open question 1
@@ -75,6 +92,9 @@ export interface Settings {
   permissions: {
     crewSeeReportCards: boolean
   }
+  followUps: FollowUpRules
+  shopReport: ShopReportSettings // docs/shop-report.md thresholds (placeholders from the spec)
+  adminTime: AdminTimeSettings // docs/manager-admin-time.md
   hq: {
     timesheetApproverId: number | null // the accountant who approves Headquarters timesheets (Corey)
   }
@@ -89,18 +109,23 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  followUps: DEFAULT_FOLLOW_UP_RULES,
+  shopReport: DEFAULT_SHOP_REPORT,
   reviews: { traineeReviewDays: 90, traineeRaiseDays: 90, reviewDays: 180, raiseDays: 365, dueSoonDays: 14 },
   scheduling: {
     weeksAhead: 13,
     maxShiftMinutes: 12 * 60,
     weeklyOvertimeMinutes: 40 * 60,
-    minutesBeforeOpen: null,
-    minutesAfterClose: null,
+    minutesBeforeOpen: 60,
+    minutesAfterClose: 60,
+    publishDaysBefore: 9,
+    publishDeadlineMinutes: 19 * 60,
   },
   breaks: { defaultPaid: false },
   timeclock: { missedPunchAfterMinutes: 14 * 60 },
   approvals: { regionalChangesNeedAdmin: false },
   permissions: { crewSeeReportCards: false },
+  adminTime: DEFAULT_ADMIN_TIME,
   hq: { timesheetApproverId: null },
   payroll: { anchorPayday: '2026-12-11', periodDays: 14, periodEndsDaysBeforePayday: 5, deadlineDaysBeforePayday: 3, deadlineMinutes: 12 * 60, reminderMinutes: 8 * 60 },
 }

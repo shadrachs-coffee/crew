@@ -1,11 +1,14 @@
 import { Hono } from 'hono'
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { audit, body, displayName, fail, intParam, loadSettings, requireManager, storeById, type AppEnv, type DB } from '../lib/core'
 import { notify } from '../lib/sms'
 import { addDays, fmtWeek, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { lastSchedulableDate, validateShift, type Segment } from '../../../shared/rules'
 import { storeAvailability } from './availability'
+import { calendarDays, unreadAlertCount } from './calendar'
+import { promosFor } from '../lib/promos'
+import { buildMinutesFor, deadlineStatus, publishDeadline, publishedOnTime, standardText } from '../../../shared/deadlines'
 
 type Store = typeof schema.stores.$inferSelect
 type ShiftRow = typeof schema.shifts.$inferSelect
@@ -30,11 +33,22 @@ function weekParam(w: string | undefined): string {
   return mondayOf(w)
 }
 
-async function markEdited(db: DB, storeId: number, date: string) {
+/** Records an edit to a week: "edited since publishing", the edit count and active build time (docs/schedule-deadlines.md §2). */
+async function markEdited(db: DB, storeId: number, date: string, now = Date.now()) {
   const ws = mondayOf(date)
   const wk = await db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, ws)) })
-  if (wk?.status === 'published' && !wk.editedSincePublish)
-    await db.update(schema.weeks).set({ editedSincePublish: true }).where(and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, ws)))
+  const add = buildMinutesFor(wk?.lastEditAt ?? null, now)
+  if (!wk) {
+    await db
+      .insert(schema.weeks)
+      .values({ storeId, weekStart: ws, status: 'draft', editCount: 1, buildMinutes: add, lastEditAt: now })
+      .onConflictDoUpdate({ target: [schema.weeks.storeId, schema.weeks.weekStart], set: { editCount: sql`${schema.weeks.editCount} + 1`, buildMinutes: sql`${schema.weeks.buildMinutes} + ${add}`, lastEditAt: now } })
+    return
+  }
+  await db
+    .update(schema.weeks)
+    .set({ editedSincePublish: wk.status === 'published' ? true : wk.editedSincePublish, editCount: sql`${schema.weeks.editCount} + 1`, buildMinutes: sql`${schema.weeks.buildMinutes} + ${add}`, lastEditAt: now })
+    .where(and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, ws)))
 }
 
 async function checkShift(db: DB, store: Store, input: { userId: number; date: string; startMin: number; endMin: number; segments: Segment[] }, ignoreShiftId?: number) {
@@ -59,7 +73,7 @@ async function checkShift(db: DB, store: Store, input: { userId: number; date: s
     ignoreShiftId,
     otherShifts: others,
     approvedTimeOff: timeOff,
-    hours: store,
+    day: (await calendarDays(db, store.id, [input.date]))[input.date],
     today: todayIn(store.timezone),
     settings,
   })
@@ -80,7 +94,7 @@ scheduleRoutes.get('/', async (c) => {
   const store = await storeById(db, storeId)
   const week = weekParam(c.req.query('week'))
   const days = weekDays(week)
-  const [wk, shifts, people, timeOff, settings] = await Promise.all([
+  const [wk, shifts, people, timeOff, settings, dayHours, unreadAlerts, promos] = await Promise.all([
     db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, week)) }),
     db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, days[0]), lte(schema.shifts.date, days[5]))).orderBy(asc(schema.shifts.startsAt)),
     db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true))),
@@ -89,9 +103,16 @@ scheduleRoutes.get('/', async (c) => {
       .from(schema.timeOff)
       .where(and(eq(schema.timeOff.storeId, storeId), inArray(schema.timeOff.status, ['approved', 'pending']), lte(schema.timeOff.startDate, days[5]), gte(schema.timeOff.endDate, days[0]))),
     loadSettings(db),
+    calendarDays(db, storeId, days),
+    unreadAlertCount(db, storeId),
+    promosFor(db, storeId, days[0], days[5]),
   ])
   const today = todayIn(store.timezone)
   return c.json({
+    dayHours,
+    promos,
+    hoursLimits: { minutesBeforeOpen: settings.scheduling.minutesBeforeOpen, minutesAfterClose: settings.scheduling.minutesAfterClose },
+    unreadAlerts,
     store,
     week,
     days,
@@ -110,6 +131,24 @@ scheduleRoutes.get('/', async (c) => {
   })
 })
 
+/** The store's publishing deadline banner: overdue weeks and the next one due. */
+scheduleRoutes.get('/deadlines', async (c) => {
+  const db = c.get('db')
+  const storeId = intParam(c.req.query('storeId'), 'store')
+  requireManager(c.get('user'), storeId)
+  const store = await storeById(db, storeId)
+  if (store.kind !== 'store') fail(404, 'Headquarters has no schedule.')
+  return c.json(await storeDeadlines(db, store))
+})
+
+export async function storeDeadlines(db: DB, store: Store, now = Date.now()) {
+  const settings = await loadSettings(db)
+  const today = todayIn(store.timezone, now)
+  const weeks = await db.select({ week: schema.weeks.weekStart, firstPublishedAt: schema.weeks.firstPublishedAt }).from(schema.weeks).where(and(eq(schema.weeks.storeId, store.id), gte(schema.weeks.weekStart, mondayOf(today))))
+  const status = deadlineStatus(weeks, now, today, settings.scheduling, store.timezone, settings.scheduling.weeksAhead)
+  return { ...status, standard: standardText(settings.scheduling) }
+}
+
 /** Status of each schedulable week (the "built ahead" strip). */
 scheduleRoutes.get('/weeks', async (c) => {
   const db = c.get('db')
@@ -127,7 +166,15 @@ scheduleRoutes.get('/weeks', async (c) => {
     starts.map((ws) => {
       const w = weeks.find((x) => x.weekStart === ws)
       const count = shifts.filter((s) => mondayOf(s.date) === ws).length
-      return { week: ws, status: w?.status ?? (count ? 'draft' : 'empty'), shiftCount: count, editedSincePublish: w?.editedSincePublish ?? false }
+      const deadline = publishDeadline(ws, settings.scheduling, store.timezone)
+      return {
+        week: ws,
+        status: w?.status === 'published' ? 'published' : count ? 'draft' : 'empty',
+        shiftCount: count,
+        editedSincePublish: w?.editedSincePublish ?? false,
+        deadline: { date: deadline.date, minutes: deadline.minutes, at: deadline.at },
+        onTime: publishedOnTime(w?.firstPublishedAt ?? null, deadline),
+      }
     }),
   )
 })
@@ -233,11 +280,20 @@ scheduleRoutes.post('/publish', async (c) => {
   const store = await storeById(db, storeId)
   const week = weekParam(b.week)
   const now = Date.now()
+  const before = await db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, week)) })
+  const first = before?.firstPublishedAt == null
   await db
     .insert(schema.weeks)
-    .values({ storeId, weekStart: week, status: 'published', publishedAt: now, editedSincePublish: false })
-    .onConflictDoUpdate({ target: [schema.weeks.storeId, schema.weeks.weekStart], set: { status: 'published', publishedAt: now, editedSincePublish: false } })
-  await audit(db, user, { action: 'publish', entity: 'week', entityId: `${storeId}:${week}`, storeId })
+    .values({ storeId, weekStart: week, status: 'published', publishedAt: now, editedSincePublish: false, firstPublishedAt: now, firstPublishedBy: user.id, publishCount: 1 })
+    .onConflictDoUpdate({
+      target: [schema.weeks.storeId, schema.weeks.weekStart],
+      set: { status: 'published', publishedAt: now, editedSincePublish: false, publishCount: sql`${schema.weeks.publishCount} + 1`, ...(first ? { firstPublishedAt: now, firstPublishedBy: user.id } : {}) },
+    })
+  const settings = await loadSettings(db)
+  const deadline = publishDeadline(week, settings.scheduling, store.timezone)
+  // Late stays marked: on time is judged by the first publish only.
+  const onTime = publishedOnTime(first ? now : before!.firstPublishedAt, deadline)
+  await audit(db, user, { action: 'publish', entity: 'week', entityId: `${storeId}:${week}`, storeId, after: { first, onTime, deadline: deadline.at } })
   const people = await db.selectDistinct({ userId: schema.shifts.userId }).from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, week), lte(schema.shifts.date, addDays(week, 5))))
   c.executionCtx.waitUntil(notify(c.env, db, people.map((p) => p.userId), 'schedule_published', `Your ${store.name} schedule for ${fmtWeek(week)} is posted. Open Crew to see your shifts.`))
   return c.json({ ok: true, notified: people.length })

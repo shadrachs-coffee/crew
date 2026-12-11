@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { addDays, fmtDate, fmtDateLong, fmtMinutesOfDay, fmtMoney, fmtPhone, fmtTimeIn, fmtWeek, mondayOf, utcToZoned } from '../../../shared/dates'
+import { standardText } from '../../../shared/deadlines'
+import { addDays, fmtDate, fmtDateLong, fmtMoney, fmtPhone, fmtTimeIn, fmtWeek, mondayOf, utcToZoned } from '../../../shared/dates'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
-import { downloadUrl, fromTimeInput, localToday, toTimeInput } from '../lib/util'
+import { downloadUrl, localToday } from '../lib/util'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
 type Tab = 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'audit' | 'texts'
@@ -331,9 +332,9 @@ function Rules({ editable }: { editable: boolean }) {
       <Panel title="Reviews & raises">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <NumField tbd label="Trainee review after" unit="days" value={s.reviews.traineeReviewDays} onChange={(v) => set('reviews', { traineeReviewDays: v ?? 0 })} disabled={ro} />
-          <NumField tbd label="Trainee raise-eligible after" unit="days" value={s.reviews.traineeRaiseDays} onChange={(v) => set('reviews', { traineeRaiseDays: v ?? 0 })} disabled={ro} />
+          <NumField tbd label="Trainee raise check after" unit="days" value={s.reviews.traineeRaiseDays} onChange={(v) => set('reviews', { traineeRaiseDays: v ?? 0 })} disabled={ro} />
           <NumField tbd label="Review every" unit="days" value={s.reviews.reviewDays} onChange={(v) => set('reviews', { reviewDays: v ?? 0 })} disabled={ro} />
-          <NumField tbd label="Raise-eligible every" unit="days" value={s.reviews.raiseDays} onChange={(v) => set('reviews', { raiseDays: v ?? 0 })} disabled={ro} />
+          <NumField tbd label="Raise check after (same role and wage)" unit="days" value={s.reviews.raiseDays} onChange={(v) => set('reviews', { raiseDays: v ?? 0 })} disabled={ro} />
           <NumField label="Show as due" unit="days ahead" value={s.reviews.dueSoonDays} onChange={(v) => set('reviews', { dueSoonDays: v ?? 0 })} disabled={ro} />
         </div>
       </Panel>
@@ -344,6 +345,8 @@ function Rules({ editable }: { editable: boolean }) {
           <NumField tbd label="Overtime after" unit="hours / week" value={hrs(s.scheduling.weeklyOvertimeMinutes)} onChange={(v) => set('scheduling', { weeklyOvertimeMinutes: mins(v) ?? 0 })} disabled={ro} />
           <NumField tbd nullable label="Earliest start before opening" unit="minutes" hint="Blank = no limit" value={s.scheduling.minutesBeforeOpen} onChange={(v) => set('scheduling', { minutesBeforeOpen: v })} disabled={ro} />
           <NumField tbd nullable label="Latest end after closing" unit="minutes" hint="Blank = no limit" value={s.scheduling.minutesAfterClose} onChange={(v) => set('scheduling', { minutesAfterClose: v })} disabled={ro} />
+          <NumField label="Each week due" unit="days before it starts" hint={`${standardText(s.scheduling)} 9 = the Saturday before last.`} value={s.scheduling.publishDaysBefore} onChange={(v) => set('scheduling', { publishDaysBefore: Math.max(1, v ?? 9) })} disabled={ro} />
+          <NumField label="Due at" unit="o'clock (0–23, store time)" value={Math.floor(s.scheduling.publishDeadlineMinutes / 60)} onChange={(v) => set('scheduling', { publishDeadlineMinutes: Math.min(23, Math.max(0, v ?? 19)) * 60 })} disabled={ro} />
         </div>
       </Panel>
       <Panel title="Time clock">
@@ -392,9 +395,7 @@ function Stores() {
             key={s.id}
             title={s.name}
             meta={
-              <span className="tabular-nums">
-                Mon–Fri {fmtMinutesOfDay(s.weekdayOpen)}–{fmtMinutesOfDay(s.weekdayClose)} · Sat {fmtMinutesOfDay(s.saturdayOpen)}–{fmtMinutesOfDay(s.saturdayClose)}
-              </span>
+              <span className="text-muted">Hours are set under Hours &amp; events</span>
             }
             actions={
               <Button size="sm" onClick={() => setEditing(s)}>
@@ -419,10 +420,6 @@ function StoreModal({ store, onClose }: { store: AdminStore; onClose: () => void
     name: store.name,
     address: store.address,
     phone: store.phone ?? '',
-    weekdayOpen: toTimeInput(store.weekdayOpen),
-    weekdayClose: toTimeInput(store.weekdayClose),
-    saturdayOpen: toTimeInput(store.saturdayOpen),
-    saturdayClose: toTimeInput(store.saturdayClose),
   })
   const save = useAction(() =>
     api(`/admin/stores/${store.id}`, {
@@ -431,10 +428,6 @@ function StoreModal({ store, onClose }: { store: AdminStore; onClose: () => void
         name: f.name,
         address: f.address,
         phone: f.phone,
-        weekdayOpen: fromTimeInput(f.weekdayOpen),
-        weekdayClose: fromTimeInput(f.weekdayClose),
-        saturdayOpen: fromTimeInput(f.saturdayOpen),
-        saturdayClose: fromTimeInput(f.saturdayClose),
       },
     }),
   )
@@ -463,21 +456,7 @@ function StoreModal({ store, onClose }: { store: AdminStore; onClose: () => void
         <Field label="Phone">
           <Input value={f.phone} onChange={up('phone')} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Mon–Fri opens">
-            <Input type="time" step={900} value={f.weekdayOpen} onChange={up('weekdayOpen')} />
-          </Field>
-          <Field label="Mon–Fri closes">
-            <Input type="time" step={900} value={f.weekdayClose} onChange={up('weekdayClose')} />
-          </Field>
-          <Field label="Sat opens">
-            <Input type="time" step={900} value={f.saturdayOpen} onChange={up('saturdayOpen')} />
-          </Field>
-          <Field label="Sat closes">
-            <Input type="time" step={900} value={f.saturdayClose} onChange={up('saturdayClose')} />
-          </Field>
-        </div>
-        <p className="text-[12px] text-muted">These are customer hours, not shift limits. Closed Sundays.</p>
+        <p className="text-[12px] text-muted">Store hours, holidays and special hours are set under Hours &amp; events.</p>
         <ErrorNote error={save.error} />
       </div>
     </Modal>

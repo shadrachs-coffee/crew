@@ -16,7 +16,9 @@ interface PayPeriod {
 interface PersonLine {
   userId: number
   name: string
-  weeks: { weekStart: string; workedMinutes: number; overtimeMinutes: number; approved: boolean; needsFix: boolean }[]
+  weeks: { weekStart: string; workedMinutes: number; adminMinutes: number; adminWaitingMinutes: number; overtimeMinutes: number; approved: boolean; needsFix: boolean }[]
+  adminMinutes: number
+  adminWaitingMinutes: number
   totalMinutes: number
   overtimeMinutes: number
   wageCents: number | null
@@ -168,6 +170,8 @@ export function PayrollReportPage() {
                                 <td key={w.weekStart} className={cx('py-1.5 text-right', w.needsFix && 'text-accent')}>
                                   {w.workedMinutes ? fmtDuration(w.workedMinutes) : '—'}
                                   {w.needsFix ? ' · missing clock-out' : w.workedMinutes && !w.approved && l.kind !== 'hq' ? ' · not approved' : ''}
+                                  {w.adminMinutes > 0 && <div className="text-[11.5px] text-muted">incl. {fmtDuration(w.adminMinutes)} admin</div>}
+                                  {w.adminWaitingMinutes > 0 && <div className="text-[11.5px] text-accent">+ {fmtDuration(w.adminWaitingMinutes)} admin waiting for regional</div>}
                                 </td>
                               ))}
                               <td className="py-1.5 text-right">{r.overtimeMinutes ? fmtDuration(r.overtimeMinutes) : '—'}</td>

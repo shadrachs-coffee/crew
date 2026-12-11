@@ -12,6 +12,14 @@ import { weatherRoutes } from './routes/weather'
 import { hqRoutes } from './routes/hq'
 import { payPeriodJob, payPeriodRoutes } from './routes/payperiods'
 import { availabilityRoutes } from './routes/availability'
+import { calendarRoutes } from './routes/calendar'
+import { promoRoutes } from './routes/promos'
+import { scheduleDeadlineJob } from './lib/deadlines'
+import { touchpointRoutes } from './routes/touchpoint'
+import { attendanceRoutes } from './routes/attendance'
+import { adminTimeRoutes } from './routes/adminTime'
+import { reportRoutes } from './routes/reports'
+import { followUpJob } from './lib/followups'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -54,6 +62,12 @@ app.route('/weather', weatherRoutes)
 app.route('/hq', hqRoutes)
 app.route('/pay-periods', payPeriodRoutes)
 app.route('/availability', availabilityRoutes)
+app.route('/calendar', calendarRoutes)
+app.route('/promos', promoRoutes)
+app.route('/touchpoint', touchpointRoutes)
+app.route('/reports', reportRoutes)
+app.route('/attendance', attendanceRoutes)
+app.route('/admin-time', adminTimeRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {
@@ -66,6 +80,6 @@ export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = makeDb(env)
-    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db)]))
+    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db), followUpJob(db), scheduleDeadlineJob(env, db)]))
   },
 } satisfies ExportedHandler<Env>

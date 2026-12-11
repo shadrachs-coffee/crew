@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { ACCESS, ACCESS_LABEL, ROLE_LABEL, ROLES, type Access, type Role } from '../../../shared/constants'
+import { ACCESS, ACCESS_LABEL, LEFT_REASON_LABEL, LEFT_REASONS, ROLE_LABEL, ROLES, type Access, type LeftReason, type Role } from '../../../shared/constants'
 import { fmtDate, fmtMoney, fmtPhone } from '../../../shared/dates'
 import { canRecommendRaise, percentChange } from '../../../shared/rules'
 import { useApp } from '../App'
-import { api, useAction, useApi, type FollowUp, type Person, type RaiseRequest } from '../lib/api'
+import { api, useAction, useApi, type Person, type RaiseRequest } from '../lib/api'
 import { localToday } from '../lib/util'
 import { Button, Checkbox, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, PageHeader, Pill, Row, Segmented, Select, Textarea, toast, type Status } from '../ui/kit'
 import { PreferencesModal } from './Availability'
+import { FollowUpsTab } from './FollowUps'
 import { preferenceSummary, type Availability, type Preferences } from '../../../shared/availability'
 
 const dollarsToCents = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100))
@@ -27,7 +28,8 @@ const RAISE_STATUS: Record<RaiseRequest['status'], [Status, string]> = {
 export function TeamPage() {
   const { store, me } = useApp()
   const isAdmin = me.user.access === 'admin'
-  const [tab, setTab] = useState<'team' | 'follow' | 'raises'>('team')
+  const openFollowUp = Number(new URLSearchParams(window.location.search).get('followup')) || null
+  const [tab, setTab] = useState<'team' | 'follow' | 'raises'>(openFollowUp ? 'follow' : 'team')
   const [scope, setScope] = useState<'store' | 'admins'>('store')
   const [showFormer, setShowFormer] = useState(false)
   const [selected, setSelected] = useState<Person | null>(null)
@@ -46,7 +48,7 @@ export function TeamPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Team"
-        subtitle={scope === 'admins' ? 'Admins and regional managers' : `${store.name} · ${people.filter((p) => p.active).length} people · ${reviewsDue} reviews due · ${raisesDue} raises due`}
+        subtitle={scope === 'admins' ? 'Admins and regional managers' : `${store.name} · ${people.filter((p) => p.active).length} people · ${reviewsDue} reviews due · ${raisesDue} raise checks due`}
         actions={
           <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
             Add team member
@@ -107,7 +109,7 @@ export function TeamPage() {
               >
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   <DuePill label="Review" state={p.reviewDue} date={p.nextReview} />
-                  <DuePill label="Raise" state={p.raiseDue} date={p.nextRaise} />
+                  <DuePill label="Raise check" state={p.raiseDue} date={p.nextRaise} />
                   {p.storeId != null && !p.hasPin && <Pill status="neutral">No PIN</Pill>}
                   {scope === 'store' && p.active && avail.data && !avail.data.availability[p.id] && p.access !== 'manager' && <Pill status="pending">Availability not set</Pill>}
                   {avail.data?.pendingUserIds.includes(p.id) && <Pill status="info">Availability change waiting</Pill>}
@@ -118,7 +120,7 @@ export function TeamPage() {
           </div>
         ))}
 
-      {tab === 'follow' && <FollowUps storeId={store.id} people={people} />}
+      {tab === 'follow' && <FollowUpsTab storeId={store.id} people={people} openId={openFollowUp} />}
       {tab === 'raises' && <StoreRaises storeId={store.id} />}
 
       {selected && <PersonModal person={selected} onClose={() => setSelected(null)} />}
@@ -129,69 +131,6 @@ export function TeamPage() {
 }
 
 // ---------------------------------------------------------------------------
-
-function FollowUps({ storeId, people }: { storeId: number; people: Person[] }) {
-  const q = useApi<FollowUp[]>(`/follow-ups?storeId=${storeId}`)
-  const [userId, setUserId] = useState<number | ''>('')
-  const [note, setNote] = useState('')
-  const [dueDate, setDueDate] = useState(localToday())
-  const add = useAction(() => api('/follow-ups', { body: { userId, note, dueDate } }))
-  const done = useAction((id: number) => api(`/follow-ups/${id}/done`, { method: 'POST' }))
-  const today = localToday()
-  return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
-      <div className="flex flex-col gap-2">
-        {q.isLoading ? (
-          <Loading />
-        ) : !q.data?.length ? (
-          <Empty title="No open follow-ups" />
-        ) : (
-          q.data.map((f) => (
-            <Row
-              key={f.id}
-              attention={f.dueDate < today}
-              title={f.name}
-              meta={`${f.note} · due ${fmtDate(f.dueDate)}`}
-              actions={
-                <Button size="sm" icon="check" onClick={() => done.mutate(f.id, { onSuccess: () => toast('Follow-up done.') })}>
-                  Done
-                </Button>
-              }
-            />
-          ))
-        )}
-      </div>
-      <div className="flex h-fit flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-        <Eyebrow>New follow-up</Eyebrow>
-        <Field label="Team member">
-          <Select value={userId} onChange={(e) => setUserId(Number(e.target.value) || '')}>
-            <option value="">Choose…</option>
-            {people.filter((p) => p.active).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Note">
-          <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-        </Field>
-        <Field label="Due">
-          <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-        </Field>
-        <ErrorNote error={add.error} />
-        <Button
-          variant="primary"
-          disabled={!userId || !note.trim()}
-          loading={add.isPending}
-          onClick={() => add.mutate(undefined, { onSuccess: () => (setNote(''), toast('Follow-up added.')) })}
-        >
-          Add follow-up
-        </Button>
-      </div>
-    </div>
-  )
-}
 
 function StoreRaises({ storeId }: { storeId: number }) {
   const q = useApi<RaiseRequest[]>('/raises')
@@ -266,6 +205,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const review = useAction(() => api(`/team/${p.id}/review`, { body: {} }))
   const pin = useAction(() => api<{ pin: string }>(`/team/${p.id}/pin`, { body: pinInput ? { pin: pinInput } : {} }))
   const setActive = useAction((active: boolean) => api(`/team/${p.id}`, { method: 'PATCH', body: { active } }))
+  const [leaving, setLeaving] = useState(false)
 
   // Recommendation (store managers)
   const recommendBlock = canRecommendRaise(me.user, p)
@@ -277,6 +217,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const editPct = percentChange(p.wageCents, dollarsToCents(wage))
   const managerRoles = ROLES.filter((r) => r !== 'manager')
 
+  if (leaving) return <LeaveModal person={p} onCancel={() => setLeaving(false)} onDone={onClose} />
   return (
     <Modal
       open
@@ -286,7 +227,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
       footer={
         <>
           {p.id !== me.user.id && (
-            <Button className="mr-auto" loading={setActive.isPending} onClick={() => setActive.mutate(!p.active, { onSuccess: () => (toast(p.active ? 'Deactivated.' : 'Reactivated.'), onClose()) })}>
+            <Button className="mr-auto" loading={setActive.isPending} onClick={() => (p.active ? setLeaving(true) : setActive.mutate(true, { onSuccess: () => (toast('Reactivated.'), onClose()) }))}>
               {p.active ? 'Deactivate' : 'Reactivate'}
             </Button>
           )}
@@ -313,7 +254,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
           <Pill status="neutral">{ACCESS_LABEL[p.access]}</Pill>
           {p.role && <Pill status="neutral">{ROLE_LABEL[p.role]}</Pill>}
           <DuePill label="Review" state={p.reviewDue} date={p.nextReview} />
-          <DuePill label="Raise" state={p.raiseDue} date={p.nextRaise} />
+          <DuePill label="Raise check" state={p.raiseDue} date={p.nextRaise} />
         </div>
 
         <section className="grid gap-3 sm:grid-cols-2">
@@ -554,6 +495,50 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-3">
         <ErrorNote error={add.error} />
+      </div>
+    </Modal>
+  )
+}
+
+/** Deactivating someone: their last day and why (feeds turnover on the manager report). */
+function LeaveModal({ person: p, onCancel, onDone }: { person: Person; onCancel: () => void; onDone: () => void }) {
+  const [leftDate, setLeftDate] = useState(localToday())
+  const [leftReason, setLeftReason] = useState<LeftReason | ''>('')
+  const [leftNote, setLeftNote] = useState('')
+  const save = useAction(() => api(`/team/${p.id}`, { method: 'PATCH', body: { active: false, leftDate, leftReason, leftNote } }))
+  return (
+    <Modal
+      open
+      onClose={onCancel}
+      title={`${p.name} is leaving`}
+      footer={
+        <>
+          <Button onClick={onCancel}>Cancel</Button>
+          <Button variant="primary" disabled={!leftReason || !leftDate} loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => (toast(`${p.name} deactivated.`), onDone()) })}>
+            Deactivate
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-ink-muted">They won't be able to sign in or be scheduled. Their last day and the reason go into turnover on the regional manager's report.</p>
+        <Field label="Last day">
+          <Input type="date" value={leftDate} max={localToday()} onChange={(e) => setLeftDate(e.target.value)} />
+        </Field>
+        <Field label="Why are they leaving?">
+          <Select value={leftReason} onChange={(e) => setLeftReason(e.target.value as LeftReason)}>
+            <option value="">Choose…</option>
+            {LEFT_REASONS.map((r) => (
+              <option key={r} value={r}>
+                {LEFT_REASON_LABEL[r]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Note (optional)">
+          <Textarea rows={2} value={leftNote} onChange={(e) => setLeftNote(e.target.value)} />
+        </Field>
+        <ErrorNote error={save.error} />
       </div>
     </Modal>
   )

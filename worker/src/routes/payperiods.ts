@@ -9,13 +9,17 @@ import { deadlinePhase, estimatedPay, isPayday, lastEndedPeriod, locationStatus,
 import { overtimeMinutes } from '../../../shared/rules'
 import { buildTimesheet } from './timeclock'
 import { hqStore, hqTimesheet } from './hq'
+import { adminMinutesFor } from './adminTime'
 
 type Store = typeof schema.stores.$inferSelect
 
 export interface PersonLine {
   userId: number
   name: string
-  weeks: { weekStart: string; workedMinutes: number; overtimeMinutes: number; approved: boolean; needsFix: boolean }[]
+  // workedMinutes includes approved admin time (adminMinutes); adminWaitingMinutes isn't paid until the regional approves it.
+  weeks: { weekStart: string; workedMinutes: number; adminMinutes: number; adminWaitingMinutes: number; overtimeMinutes: number; approved: boolean; needsFix: boolean }[]
+  adminMinutes: number
+  adminWaitingMinutes: number
   totalMinutes: number
   overtimeMinutes: number
   wageCents: number | null
@@ -24,10 +28,11 @@ export interface PersonLine {
 
 /** Hours for one location across the period, per person and week. */
 async function locationLines(db: DB, store: Store, p: PayPeriod, settings: Settings) {
-  const byUser = new Map<number, { name: string; weeks: Map<string, PersonWeek & { overtimeMinutes: number }> }>()
+  type Week = PersonWeek & { overtimeMinutes: number; adminMinutes: number; adminWaitingMinutes: number }
+  const byUser = new Map<number, { name: string; weeks: Map<string, Week> }>()
   const put = (userId: number, name: string, week: string, w: PersonWeek) => {
     const e = byUser.get(userId) ?? { name, weeks: new Map() }
-    e.weeks.set(week, { ...w, overtimeMinutes: overtimeMinutes(w.workedMinutes, settings) })
+    e.weeks.set(week, { ...w, overtimeMinutes: overtimeMinutes(w.workedMinutes, settings), adminMinutes: 0, adminWaitingMinutes: 0 })
     byUser.set(userId, e)
   }
   for (const week of p.weeks) {
@@ -40,19 +45,31 @@ async function locationLines(db: DB, store: Store, p: PayPeriod, settings: Setti
       for (const r of ts.rows) if (r.active || r.workedMinutes > 0) put(r.userId, r.name, week, { workedMinutes: r.sessions.filter((x) => !x.missed).reduce((a, x) => a + x.workedMinutes, 0), approved: !!r.approved, approvedAt: r.approved?.at ?? null, needsFix: r.needsFix })
     }
   }
+  // Store managers' approved admin time (docs/manager-admin-time.md) is added to their in-shop hours.
+  if (store.kind === 'store' && byUser.size) {
+    const admin = await adminMinutesFor(db, [...byUser.keys()], p.weeks)
+    for (const [userId, e] of byUser)
+      for (const [week, w] of e.weeks) {
+        const a = admin.approved.get(`${userId}:${week}`) ?? 0
+        w.adminMinutes = a
+        w.adminWaitingMinutes = admin.waiting.get(`${userId}:${week}`) ?? 0
+        w.workedMinutes += a
+        w.overtimeMinutes = settings.adminTime.countsTowardOvertime ? overtimeMinutes(w.workedMinutes, settings) : overtimeMinutes(w.workedMinutes - a, settings)
+      }
+  }
   const wages = new Map((await usersByIds(db, [...byUser.keys()])).map((u) => [u.id, u.wageCents]))
   const people: PersonLine[] = [...byUser.entries()]
     .map(([userId, e]) => {
       const weeks = p.weeks.map((weekStart) => {
         const w = e.weeks.get(weekStart)
-        return { weekStart, workedMinutes: w?.workedMinutes ?? 0, overtimeMinutes: w?.overtimeMinutes ?? 0, approved: w?.approved ?? false, needsFix: w?.needsFix ?? false }
+        return { weekStart, workedMinutes: w?.workedMinutes ?? 0, adminMinutes: w?.adminMinutes ?? 0, adminWaitingMinutes: w?.adminWaitingMinutes ?? 0, overtimeMinutes: w?.overtimeMinutes ?? 0, approved: w?.approved ?? false, needsFix: w?.needsFix ?? false }
       })
       const totalMinutes = weeks.reduce((a, w) => a + w.workedMinutes, 0)
       const ot = weeks.reduce((a, w) => a + w.overtimeMinutes, 0)
       const wageCents = wages.get(userId) ?? null
-      return { userId, name: e.name, weeks, totalMinutes, overtimeMinutes: ot, wageCents, estimatedPayCents: estimatedPay(totalMinutes, ot, wageCents) }
+      return { userId, name: e.name, weeks, adminMinutes: weeks.reduce((a, w) => a + w.adminMinutes, 0), adminWaitingMinutes: weeks.reduce((a, w) => a + w.adminWaitingMinutes, 0), totalMinutes, overtimeMinutes: ot, wageCents, estimatedPayCents: estimatedPay(totalMinutes, ot, wageCents) }
     })
-    .filter((l) => l.totalMinutes > 0 || l.weeks.some((w) => w.needsFix))
+    .filter((l) => l.totalMinutes > 0 || l.adminWaitingMinutes > 0 || l.weeks.some((w) => w.needsFix))
     .sort((a, b) => a.name.localeCompare(b.name))
   const status = locationStatus(
     [...byUser.values()].map((e) => p.weeks.map((wk) => e.weeks.get(wk) ?? { workedMinutes: 0, approved: false, approvedAt: null, needsFix: false })),
@@ -93,6 +110,8 @@ async function periodReport(db: DB, p: PayPeriod, stores: Store[], settings: Set
       late: !!late || (!status.finalized && now >= due),
       lateLoggedAt: late?.at ?? null,
       totalMinutes: people.reduce((a, l) => a + l.totalMinutes, 0),
+      adminMinutes: people.reduce((a, l) => a + l.adminMinutes, 0),
+      adminWaitingMinutes: people.reduce((a, l) => a + l.adminWaitingMinutes, 0),
       overtimeMinutes: people.reduce((a, l) => a + l.overtimeMinutes, 0),
       estimatedPayCents: people.reduce((a, l) => a + (l.estimatedPayCents ?? 0), 0),
       people,
@@ -156,13 +175,13 @@ payPeriodRoutes.get('/report.csv', async (c) => {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const lines = [
-    ['Location', 'Location Status', 'Employee ID', 'Name', ...p.weeks.flatMap((w) => [`Week of ${w} Hours`, `Week of ${w} Approved`]), 'Regular Hours', 'Overtime Hours', 'Total Hours', 'Hourly Wage', 'Estimated Gross Pay', 'Missing Clock-out'].join(','),
+    ['Location', 'Location Status', 'Employee ID', 'Name', ...p.weeks.flatMap((w) => [`Week of ${w} Hours`, `Week of ${w} Approved`]), 'Regular Hours', 'Overtime Hours', 'Total Hours', 'Admin Hours (included)', 'Admin Hours Awaiting Approval', 'Hourly Wage', 'Estimated Gross Pay', 'Missing Clock-out'].join(','),
   ]
   for (const l of locations) {
     const st = l.finalized ? (l.late ? 'Finalized late' : 'Finalized') : l.late ? 'Late' : 'Open'
     for (const r of l.people)
       lines.push(
-        [l.name, st, r.userId, r.name, ...r.weeks.flatMap((w) => [h(w.workedMinutes), w.approved ? 'Yes' : 'No']), h(r.totalMinutes - r.overtimeMinutes), h(r.overtimeMinutes), h(r.totalMinutes), money(r.wageCents), money(r.estimatedPayCents), r.weeks.some((w) => w.needsFix) ? 'Yes' : '']
+        [l.name, st, r.userId, r.name, ...r.weeks.flatMap((w) => [h(w.workedMinutes), w.approved ? 'Yes' : 'No']), h(r.totalMinutes - r.overtimeMinutes), h(r.overtimeMinutes), h(r.totalMinutes), r.adminMinutes ? h(r.adminMinutes) : '', r.adminWaitingMinutes ? h(r.adminWaitingMinutes) : '', money(r.wageCents), money(r.estimatedPayCents), r.weeks.some((w) => w.needsFix) ? 'Yes' : '']
           .map(cell)
           .join(','),
       )
@@ -201,7 +220,13 @@ export async function payPeriodJob(env: Env, db: DB, now = Date.now()) {
       .values({ payday: p.payday, storeId: s.id, kind, detail: JSON.stringify({ finalized: status.finalized, unapproved: status.unapproved, needsFix: status.needsFix }), at: now })
       .onConflictDoNothing()
       .returning()
-    if (!claimed.length || status.finalized) continue
+    if (!claimed.length) continue
+    // Store managers' admin time still waiting for the regional manager at the deadline is logged (no text;
+    // regionals see it on the Regional page and the payroll report).
+    const adminWaiting = s.kind === 'store' ? people.filter((l) => l.adminWaitingMinutes > 0) : []
+    if (adminWaiting.length && kind === 'late')
+      await audit(db, null, { action: 'late', entity: 'admin_time', entityId: `${s.id}:${p.payday}`, storeId: s.id, after: { people: adminWaiting.map((l) => ({ userId: l.userId, minutes: l.adminWaitingMinutes })) } })
+    if (status.finalized) continue
     const open = [status.unapproved && s.kind !== 'hq' ? `${status.unapproved} unapproved week${status.unapproved === 1 ? '' : 's'}` : '', status.needsFix ? `${status.needsFix} missing clock-out${status.needsFix === 1 ? '' : 's'}` : '']
       .filter(Boolean)
       .join(', ')
@@ -220,9 +245,8 @@ export async function payPeriodJob(env: Env, db: DB, now = Date.now()) {
     const managers = (await db.select().from(schema.users).where(and(eq(schema.users.storeId, s.id), eq(schema.users.access, 'manager'), eq(schema.users.active, true)))).map((u) => u.id)
     if (kind === 'late') {
       await audit(db, null, { action: 'late', entity: 'pay_period', entityId: `${s.id}:${p.payday}`, storeId: s.id, after: { open } })
-      const regionals = (await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.storeId, s.id))).map((r) => r.userId)
+      // The regional manager sees it on the payroll report and overview (never texted).
       await notify(env, db, managers, 'payroll_deadline', `${s.name} missed the payroll deadline (${due}) for ${range}: ${open}. Finish timesheets now in Crew → Timesheets.`)
-      await notify(env, db, regionals, 'payroll_deadline', `${s.name} missed the payroll deadline for ${range}: ${open}.`)
     } else {
       await notify(env, db, managers, 'payroll_deadline', `Payroll: ${s.name} timesheets for ${range} are due ${due}. Still open: ${open}.`)
     }

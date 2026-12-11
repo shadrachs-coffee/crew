@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type Settings } from '../shared/constants'
+import { dayHours } from '../shared/calendar'
 import { addDays, mondayOf, normalizePhone, utcToZoned, weekDays, zonedToUtc } from '../shared/dates'
 import {
   allowedActions,
@@ -117,7 +118,7 @@ describe('permissions', () => {
 
 // ---------------------------------------------------------------------------
 describe('scheduling rules', () => {
-  const hours = { weekdayOpen: 6 * 60, weekdayClose: 18 * 60, saturdayOpen: 7 * 60, saturdayClose: 17 * 60 }
+  const regular = [0, 1, 2, 3, 4, 5].map((d) => ({ isOpen: true, openMin: d === 5 ? 7 * 60 : 6 * 60, closeMin: d === 5 ? 17 * 60 : 18 * 60 }))
   const today = '2026-12-01' // Tuesday
   const base = (o: Partial<Parameters<typeof validateShift>[0]['shift']> = {}) => {
     const shift = { userId: 5, date: '2026-12-02', startMin: 6 * 60, endMin: 14 * 60, segments: [{ position: 'window', minutes: 480 }], ...o }
@@ -127,7 +128,7 @@ describe('scheduling rules', () => {
       endsAt: zonedToUtc(shift.date, shift.endMin, TZ),
       otherShifts: [],
       approvedTimeOff: [],
-      hours,
+      day: dayHours(shift.date, regular, []),
       today,
       settings: S,
     }
@@ -180,13 +181,14 @@ describe('scheduling rules', () => {
     expect(validateShift({ ...base(), approvedTimeOff: [{ startDate: '2026-12-01', endDate: '2026-12-03' }] }).join()).toMatch(/time off/)
   })
 
-  it('applies before-open / after-close limits only once they are set', () => {
-    const early = base({ startMin: 4 * 60, endMin: 12 * 60 })
-    expect(validateShift(early)).toEqual([])
-    const limited = { ...S, scheduling: { ...S.scheduling, minutesBeforeOpen: 60, minutesAfterClose: 30 } }
-    expect(validateShift({ ...early, settings: limited }).join()).toMatch(/before opening/)
-    const late = base({ startMin: 11 * 60, endMin: 19 * 60 })
-    expect(validateShift({ ...late, settings: limited }).join()).toMatch(/after closing/)
+  it('blocks shifts on a closed day, but going outside store hours is only a warning', () => {
+    const christmas = { id: 1, name: 'Christmas Day', type: 'closed' as const, startDate: '2026-12-02', endDate: '2026-12-02', openMin: null, closeMin: null, note: null, createdAt: 1 }
+    expect(validateShift({ ...base(), day: dayHours('2026-12-02', regular, [christmas]) })).toEqual(['The store is closed that day (Christmas Day).'])
+    // A regular day closed (no name) is blocked too.
+    const closedWed = regular.map((r, i) => (i === 2 ? { ...r, isOpen: false } : r))
+    expect(validateShift({ ...base(), day: dayHours('2026-12-02', closedWed, []) })).toEqual(['The store is closed that day.'])
+    // Far outside store hours still saves; the editor warns instead.
+    expect(validateShift(base({ startMin: 3 * 60, endMin: 11 * 60 }))).toEqual([])
   })
 
   it('totals weekly hours and flags positions with nobody', () => {

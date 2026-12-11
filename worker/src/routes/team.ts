@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import {
   allStores,
@@ -18,9 +18,11 @@ import {
   type CurrentUser,
   type DB,
 } from '../lib/core'
-import { notify } from '../lib/sms'
-import { ACCESS, ROLES, type Role } from '../../../shared/constants'
-import { isValidDate, normalizePhone, todayIn } from '../../../shared/dates'
+import { ACCESS, LEFT_REASONS, ROLES, type Role } from '../../../shared/constants'
+import { addDays, daysBetween, fmtTimeIn, isValidDate, normalizePhone, todayIn, zonedToUtc } from '../../../shared/dates'
+import { FOLLOW_UP_KIND_LABEL, gradeSinceOf, validateWait, waitStreak } from '../../../shared/followups'
+import { closeRaiseCheck, raiseCheckAfterDenial, syncAutoFollowUps, waitOnRaiseCheck } from '../lib/followups'
+import { roleChangeRow, syncStoreManagers } from '../lib/history'
 import {
   canDecideRaise,
   canEditPayAndRole,
@@ -28,8 +30,11 @@ import {
   canOverseeStore,
   canRecommendRaise,
   canSeeWages,
+  buildSessions,
   growthSchedule,
+  dueState,
   isValidPin,
+  shiftMinutes,
 } from '../../../shared/rules'
 import { hqStore } from './hq'
 
@@ -90,10 +95,20 @@ teamRoutes.get('/', async (c) => {
       .orderBy(asc(schema.users.firstName))
   }
   const regional = await db.select().from(schema.regionalStores)
+  // "Raise" on the team list is the next raise check: an open one's date (a Wait moves it), else when one comes due.
+  const openChecks =
+    storeId === 'admins'
+      ? []
+      : await db.select().from(schema.followUps).where(and(eq(schema.followUps.storeId, intParam(storeId, 'store')), eq(schema.followUps.kind, 'raise_check'), isNull(schema.followUps.doneAt)))
   return c.json(
     rows
       .sort((a, b) => ROLES.indexOf(b.role ?? 'trainee') - ROLES.indexOf(a.role ?? 'trainee') || a.firstName.localeCompare(b.firstName))
-      .map((u) => ({ ...publicPerson(u, user, today, settings), regionalStoreIds: regional.filter((r) => r.userId === u.id).map((r) => r.storeId) })),
+      .map((u) => {
+        const out = { ...publicPerson(u, user, today, settings), regionalStoreIds: regional.filter((r) => r.userId === u.id).map((r) => r.storeId) }
+        const check = openChecks.find((f) => f.userId === u.id)
+        if (check && 'nextRaise' in out) Object.assign(out, { nextRaise: check.dueDate, raiseDue: dueState(check.dueDate, today, settings.reviews.dueSoonDays) })
+        return out
+      }),
   )
 })
 
@@ -135,6 +150,7 @@ teamRoutes.post('/', async (c) => {
     })
     .returning()
   await audit(db, user, { action: 'create', entity: 'user', entityId: created.id, storeId, after: { ...created, pinHash: undefined } })
+  if (access === 'manager') await syncStoreManagers(db, [storeId])
   return c.json({ id: created.id })
 })
 
@@ -143,7 +159,7 @@ teamRoutes.patch('/:id', async (c) => {
   const user = c.get('user')
   const u = await getPerson(db, intParam(c.req.param('id')))
   requireCanManagePerson(user, u)
-  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string }>>(c)
+  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string; leftDate: string; leftReason: string; leftNote: string }>>(c)
   const settings = await loadSettings(db)
   const patch: Partial<UserRow> = {}
   if (b.firstName !== undefined) patch.firstName = String(b.firstName).trim() || fail(422, 'First name is required.')
@@ -159,9 +175,24 @@ teamRoutes.patch('/:id', async (c) => {
     if (!isValidDate(b.hireDate)) fail(422, 'Invalid hire date.')
     patch.hireDate = b.hireDate
   }
-  if (b.active !== undefined) {
+  if (b.active !== undefined && !!b.active !== u.active) {
     if (u.id === user.id) fail(422, "You can't deactivate yourself.")
     patch.active = !!b.active
+    if (!b.active) {
+      // Last day and reason feed turnover on the manager report.
+      const today = todayIn('America/Chicago')
+      const last = b.leftDate ?? today
+      if (!isValidDate(last) || last > today) fail(422, 'Pick their last day (today or earlier).')
+      if (u.hireDate && last < u.hireDate) fail(422, 'Their last day is before their hire date.')
+      if (!b.leftReason || !(LEFT_REASONS as readonly string[]).includes(b.leftReason)) fail(422, 'Pick why they left.')
+      patch.leftDate = last
+      patch.leftReason = b.leftReason as UserRow['leftReason']
+      patch.leftNote = b.leftNote?.trim() || null
+    } else {
+      patch.leftDate = null
+      patch.leftReason = null
+      patch.leftNote = null
+    }
   }
 
   const payChange = b.role !== undefined && b.role !== u.role || b.wageCents !== undefined && b.wageCents !== u.wageCents
@@ -189,12 +220,16 @@ teamRoutes.patch('/:id', async (c) => {
         })
         .returning()
       await audit(db, user, { action: 'request', entity: 'raise_request', entityId: req.id, storeId: sid, after: req })
+      await closeRaiseCheck(db, u, user, 'recommended', req.note, req.id)
     } else {
       if (b.role !== undefined) patch.role = b.role
       if (b.wageCents !== undefined && b.wageCents !== u.wageCents) {
         patch.wageCents = b.wageCents
         patch.lastRaiseDate = todayIn('America/Chicago')
       }
+      // A new role or wage starts a new period for raise checks.
+      patch.gradeSince = todayIn('America/Chicago')
+      await closeRaiseCheck(db, u, user, 'raised', b.reason?.trim() || 'Role or wage changed.')
     }
   }
   if (b.access !== undefined && b.access !== u.access) {
@@ -218,6 +253,8 @@ teamRoutes.patch('/:id', async (c) => {
   const ops: Promise<unknown>[] = []
   if (Object.keys(patch).length) {
     await db.update(schema.users).set(patch).where(eq(schema.users.id, u.id))
+    if (patch.role !== undefined && patch.role !== u.role) await db.insert(schema.roleChanges).values(roleChangeRow(u, u.role, patch.role, user.id))
+    if (patch.access !== undefined || patch.storeId !== undefined || patch.active !== undefined) await syncStoreManagers(db, [u.storeId, patch.storeId])
     const before: Record<string, unknown> = {}
     const after: Record<string, unknown> = {}
     for (const k of Object.keys(patch) as (keyof UserRow)[]) {
@@ -288,14 +325,19 @@ export const followUpRoutes = new Hono<AppEnv>()
 followUpRoutes.get('/', async (c) => {
   const db = c.get('db')
   const sid = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), sid)
+  const user = c.get('user')
+  requireManager(user, sid)
+  // Automatic follow-ups (check-ins, late clock-ins, raise checks) are created as they come due.
+  await syncAutoFollowUps(db, [sid])
+  // A store manager's own raise check is for their regional manager.
+  const mineOnly = user.access === 'manager'
   const rows = await db
-    .select({ f: schema.followUps, firstName: schema.users.firstName, lastName: schema.users.lastName })
+    .select({ f: schema.followUps, firstName: schema.users.firstName, lastName: schema.users.lastName, role: schema.users.role })
     .from(schema.followUps)
     .innerJoin(schema.users, eq(schema.users.id, schema.followUps.userId))
     .where(c.req.query('all') === '1' ? eq(schema.followUps.storeId, sid) : and(eq(schema.followUps.storeId, sid), isNull(schema.followUps.doneAt)))
     .orderBy(asc(schema.followUps.dueDate))
-  return c.json(rows.map((r) => ({ ...r.f, name: `${r.firstName} ${r.lastName}` })))
+  return c.json(rows.filter((r) => !mineOnly || r.f.audience === 'manager').map((r) => ({ ...r.f, name: `${r.firstName} ${r.lastName}`, role: r.role, auto: r.f.kind !== 'manual' })))
 })
 
 followUpRoutes.post('/', async (c) => {
@@ -308,19 +350,144 @@ followUpRoutes.post('/', async (c) => {
   if (!isValidDate(b.dueDate)) fail(422, 'Pick a due date.')
   const [row] = await db
     .insert(schema.followUps)
-    .values({ userId: u.id, storeId: u.storeId!, note: b.note.trim(), dueDate: b.dueDate, createdBy: user.id, createdAt: Date.now() })
+    .values({ userId: u.id, storeId: u.storeId!, kind: 'manual', note: b.note.trim(), dueDate: b.dueDate, createdBy: user.id, createdAt: Date.now() })
     .returning()
   return c.json(row)
 })
 
 followUpRoutes.post('/:id/done', async (c) => {
   const db = c.get('db')
+  const user = c.get('user')
+  const id = intParam(c.req.param('id'))
+  const b = await body<{ outcome?: string }>(c).catch(() => ({}) as { outcome?: string })
+  const f = await db.query.followUps.findFirst({ where: eq(schema.followUps.id, id) })
+  if (!f) fail(404, 'Not found.')
+  requireFollowUp(user, f)
+  if (f.doneAt) fail(409, 'That follow-up is already done.')
+  if (f.kind === 'raise_check') fail(422, 'A raise check is closed by recommending a raise or promotion, or by choosing Wait.')
+  const outcome = b.outcome?.trim() || null
+  await db.update(schema.followUps).set({ doneAt: Date.now(), doneBy: user.id, outcome }).where(eq(schema.followUps.id, id))
+  // A finished repeating check-in (Trainee 2 weeks, role 2 months) schedules the next one.
+  if (f.kind === 'role_checkin' || f.kind === 'trainee_checkin') await syncAutoFollowUps(db, [f.storeId])
+  return c.json({ ok: true })
+})
+
+/** Raise check: wait and look again on a later date. */
+followUpRoutes.post('/:id/wait', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const id = intParam(c.req.param('id'))
+  const b = await body<{ nextDate: string; note: string }>(c)
+  const f = await db.query.followUps.findFirst({ where: eq(schema.followUps.id, id) })
+  if (!f) fail(404, 'Not found.')
+  requireFollowUp(user, f)
+  if (f.kind !== 'raise_check') fail(422, 'Only raise checks can wait.')
+  if (f.doneAt) fail(409, 'That raise check is already decided.')
+  const [p, store, settings] = await Promise.all([getPerson(db, f.userId), db.query.stores.findFirst({ where: eq(schema.stores.id, f.storeId) }), loadSettings(db)])
+  const why = validateWait(b.nextDate ?? '', b.note ?? '', todayIn(store?.timezone ?? 'America/Chicago'), settings.followUps)
+  if (why) fail(422, why)
+  const r = await waitOnRaiseCheck(db, f, p, user, b.nextDate, b.note.trim())
+  return c.json({ ok: true, nextId: r.next.id, waits: r.waits })
+})
+
+/** Store managers act on their store's follow-ups; a store manager's own raise check belongs to the regional. */
+function requireFollowUp(user: CurrentUser, f: { storeId: number; audience: 'manager' | 'regional' }) {
+  requireManager(user, f.storeId)
+  if (f.audience === 'regional' && user.access === 'manager') fail(403, 'Your regional manager handles that one.')
+}
+
+/** What a manager needs in front of them for the conversation. */
+followUpRoutes.get('/:id/summary', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
   const id = intParam(c.req.param('id'))
   const f = await db.query.followUps.findFirst({ where: eq(schema.followUps.id, id) })
   if (!f) fail(404, 'Not found.')
-  requireManager(c.get('user'), f.storeId)
-  await db.update(schema.followUps).set({ doneAt: Date.now() }).where(eq(schema.followUps.id, id))
-  return c.json({ ok: true })
+  requireFollowUp(user, f)
+  const [p, store, settings] = await Promise.all([getPerson(db, f.userId), db.query.stores.findFirst({ where: eq(schema.stores.id, f.storeId) }), loadSettings(db)])
+  const tz = store?.timezone ?? 'America/Chicago'
+  const today = todayIn(tz)
+  const from90 = addDays(today, -90)
+  const from28 = addDays(today, -28)
+  const [lates, shifts, punches, prefs, history, flags] = await Promise.all([
+    db
+      .select()
+      .from(schema.attendanceFlags)
+      .where(and(eq(schema.attendanceFlags.userId, p.id), gte(schema.attendanceFlags.date, from90), ne(schema.attendanceFlags.status, 'disregarded')))
+      .orderBy(desc(schema.attendanceFlags.date)),
+    db.select().from(schema.shifts).where(and(eq(schema.shifts.userId, p.id), gte(schema.shifts.date, from28), lte(schema.shifts.date, addDays(today, 14)))),
+    db
+      .select()
+      .from(schema.punches)
+      .where(and(eq(schema.punches.userId, p.id), isNull(schema.punches.deletedAt), gte(schema.punches.at, zonedToUtc(from28, 0, tz)), lte(schema.punches.at, zonedToUtc(today, 0, tz)))),
+    db.query.preferences.findFirst({ where: eq(schema.preferences.userId, p.id) }),
+    db
+      .select({ f: schema.followUps, firstName: schema.users.firstName, lastName: schema.users.lastName })
+      .from(schema.followUps)
+      .leftJoin(schema.users, eq(schema.users.id, schema.followUps.doneBy))
+      .where(and(eq(schema.followUps.userId, p.id), ne(schema.followUps.id, f.id)))
+      .orderBy(desc(schema.followUps.dueDate))
+      .limit(6),
+    db.select().from(schema.touchpointFlags).where(and(eq(schema.touchpointFlags.userId, p.id), gte(schema.touchpointFlags.date, from28))).orderBy(desc(schema.touchpointFlags.date)),
+  ])
+  const past = shifts.filter((s) => s.date < today)
+  const { sessions } = buildSessions(punches, Date.now())
+  const g = growthSchedule(p, settings, today)
+  // Raise checks: time at the current role and wage, Waits in a row, and what changed since.
+  let raise = null
+  if (f.kind === 'raise_check') {
+    const since = gradeSinceOf([p.gradeSince, p.hireDate, p.lastRaiseDate])
+    const checks = await db
+      .select({ decision: schema.followUps.decision, doneAt: schema.followUps.doneAt, createdAt: schema.followUps.createdAt })
+      .from(schema.followUps)
+      .where(and(eq(schema.followUps.userId, p.id), eq(schema.followUps.kind, 'raise_check')))
+    const lastReq = await db.query.raiseRequests.findFirst({ where: eq(schema.raiseRequests.userId, p.id), orderBy: desc(schema.raiseRequests.createdAt) })
+    raise = {
+      gradeSince: since,
+      daysInGrade: since ? daysBetween(since, today) : null,
+      wageCents: canSeeWages(user, f.storeId) ? p.wageCents : null,
+      waitsInARow: waitStreak(checks, since ? zonedToUtc(since, 0, tz) : 0),
+      waitChoices: settings.followUps.raiseWaitChoices,
+      maxWaitDays: settings.followUps.raiseMaxWaitDays,
+      canRecommend: !canRecommendRaise(user, p),
+      canEditPay: user.access === 'admin' || canEditPayAndRole(user, f.storeId),
+      lastRequest: lastReq ? { status: lastReq.status, createdAt: lastReq.createdAt, toRole: lastReq.toRole, toWageCents: canSeeWages(user, f.storeId) ? lastReq.toWageCents : null, decisionNote: lastReq.decisionNote } : null,
+    }
+  }
+  return c.json({
+    raise,
+    followUp: { ...f, label: FOLLOW_UP_KIND_LABEL[f.kind] },
+    person: {
+      id: p.id,
+      name: displayName(p),
+      role: p.role,
+      hireDate: p.hireDate,
+      daysEmployed: p.hireDate ? daysBetween(p.hireDate, today) : null,
+      lastRaiseDate: p.lastRaiseDate,
+      nextReview: g.nextReview,
+      // The open raise check's date when there is one (a Wait moves it).
+      nextRaise: (await db.query.followUps.findFirst({ where: and(eq(schema.followUps.userId, p.id), eq(schema.followUps.kind, 'raise_check'), isNull(schema.followUps.doneAt)) }))?.dueDate ?? g.nextRaise,
+    },
+    attendance: {
+      late30: lates.filter((l) => l.kind === 'late' && l.date >= addDays(today, -30)).length,
+      late90: lates.filter((l) => l.kind === 'late').length,
+      noShow90: lates.filter((l) => l.kind === 'no_show').length,
+      lates: lates.slice(0, 8).map((l) => ({ date: l.date, kind: l.kind, minutesLate: l.minutesLate, scheduled: fmtTimeIn(l.scheduledAt, tz), clockedIn: l.clockInAt == null ? null : fmtTimeIn(l.clockInAt, tz), status: l.status })),
+    },
+    hours: {
+      // Last 4 weeks, through yesterday
+      scheduledMinutes: past.reduce((n, s) => n + shiftMinutes(s), 0),
+      // Only completed shifts: a missing clock-out isn't counted as hours.
+      workedMinutes: sessions.filter((s) => !s.open).reduce((n, s) => n + s.workedMinutes, 0),
+      shiftsScheduled: past.length,
+      shiftsWorked: sessions.filter((s) => !s.open).length,
+      missingClockOuts: sessions.filter((s) => s.open).length,
+      upcomingShifts: shifts.filter((s) => s.date >= today).length,
+    },
+    timecardFlags: flags.map((x) => ({ date: x.date, kind: x.kind, text: x.text })),
+    preferences: prefs ? { favorites: Object.entries(prefs.positions).filter(([, v]) => v === 'like').map(([k]) => k), avoid: Object.entries(prefs.positions).filter(([, v]) => v === 'avoid').map(([k]) => k), time: prefs.time } : null,
+    history: history.map((h) => ({ id: h.f.id, kind: h.f.kind, decision: h.f.decision, label: FOLLOW_UP_KIND_LABEL[h.f.kind], note: h.f.note, dueDate: h.f.dueDate, doneAt: h.f.doneAt, outcome: h.f.outcome, doneBy: h.firstName ? `${h.firstName} ${h.lastName}` : null })),
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -384,8 +551,8 @@ raiseRoutes.post('/', async (c) => {
     .values({ userId: u.id, storeId: u.storeId!, requestedBy: user.id, fromRole: u.role, toRole, fromWageCents: u.wageCents, toWageCents: toWage, note: b.note.trim(), createdAt: Date.now() })
     .returning()
   await audit(db, user, { action: 'request', entity: 'raise_request', entityId: row.id, storeId: u.storeId, after: row })
-  const regionals = await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.storeId, u.storeId!))
-  c.executionCtx.waitUntil(notify(c.env, db, regionals.map((r) => r.userId), 'raise_request', `New raise/promotion request for ${displayName(u)}. Review it in Crew.`))
+  await closeRaiseCheck(db, u, user, 'recommended', row.note, row.id)
+  // No text: the regional manager sees it under Raise approvals (regionals are never texted).
   return c.json(row)
 })
 
@@ -404,6 +571,8 @@ raiseRoutes.post('/:id/decide', async (c) => {
     if (!b.note?.trim()) fail(422, 'Add a note for the manager explaining the denial.')
     await db.update(schema.raiseRequests).set({ status: 'denied', decidedBy: user.id, decidedAt: now, decisionNote: b.note.trim() }).where(eq(schema.raiseRequests.id, id))
     await audit(db, user, { action: 'deny', entity: 'raise_request', entityId: id, storeId: req.storeId, before: { status: req.status }, after: { status: 'denied' }, reason: b.note })
+    // Denied isn't the end: a new raise check so the manager looks again.
+    await raiseCheckAfterDenial(db, u, displayName(user), b.note.trim())
     return c.json({ ok: true })
   }
   const toRole = b.toRole !== undefined ? b.toRole : req.toRole
@@ -418,11 +587,12 @@ raiseRoutes.post('/:id/decide', async (c) => {
     return c.json({ ok: true, awaitingAdmin: true })
   }
   const today = todayIn('America/Chicago')
-  const userPatch: Partial<UserRow> = { role: toRole as Role | null, wageCents: toWage }
+  const userPatch: Partial<UserRow> = { role: toRole as Role | null, wageCents: toWage, gradeSince: today }
   if (toWage !== u.wageCents) userPatch.lastRaiseDate = today
   await db.batch([
     db.update(schema.raiseRequests).set({ status: 'approved', decidedBy: user.id, decidedAt: now, toRole: toRole as Role | null, toWageCents: toWage, decisionNote: b.note?.trim() || null }).where(eq(schema.raiseRequests.id, id)),
     db.update(schema.users).set(userPatch).where(eq(schema.users.id, u.id)),
+    ...(toRole !== u.role ? [db.insert(schema.roleChanges).values(roleChangeRow(u, u.role, toRole, user.id, today))] : []),
     db.insert(schema.auditLog).values(auditRow(user, { action: 'approve', entity: 'raise_request', entityId: id, storeId: req.storeId, before: { status: req.status }, after: { status: 'approved', toRole, toWageCents: toWage } })),
     db.insert(schema.auditLog).values(auditRow(user, { action: 'update', entity: 'user', entityId: u.id, storeId: u.storeId, before: { role: u.role, wageCents: u.wageCents, lastRaiseDate: u.lastRaiseDate }, after: userPatch, reason: `Raise request #${id}` })),
   ])

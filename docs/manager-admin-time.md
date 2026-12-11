@@ -1,6 +1,6 @@
 # Manager admin time
 
-**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope.
+**Status:** proposed by Dustin Laster, December 2026. Robby still needs to confirm the scope. **Built on `dustin-1210`** (Dec 10, 2026): the **Admin time** page (Me → Admin time) for store managers, the **Manager admin time** panel on the Regional page with Review & approve, and approved admin time in the payroll report and CSV. Rules in `shared/adminTime.ts`; API in `worker/src/routes/adminTime.ts`; migration 0012.
 **Source:** the prototype's **Admin time** page (store managers) and the "Manager admin time" panel on the Regional page in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
 
 **Why:** store managers do paid work away from the shop (ordering, interviews, bank runs, meetings, training). Today that time isn't recorded anywhere a regional manager can check. In-shop time still comes from **Touchpoint**, where managers clock in like everyone else. Admin time is clocked in **Crew** *(decided by Dustin, Dec 9, 2026; see CLAUDE.md feature 2)*.
@@ -57,7 +57,22 @@ Every create, edit, delete and approval is audit-logged (punch-like data).
 
 ## Open questions
 
+*Defaults as built Dec 10, 2026. Not decided yet; each is a setting (`settings.adminTime`) or a small change. Confirm with Robby.*
+
 1. Should **Assistant Managers** (or Shift Leaders) also be able to log admin time?
 2. Does admin time count toward the **40-hour overtime warning**?
 3. Is admin time paid at the **same rate** as in-store time?
 4. Approval deadline: by the payroll deadline (Tuesday noon of payday week)?
+
+As built:
+1. Only the **Manager** job title (`adminTime.roles: ['manager']`). Add `assistant_manager` to the setting to include them.
+2. Approved admin time **counts toward overtime** (`adminTime.countsTowardOvertime: true`). Hourly managers' hours away from the shop are hours worked, so this is the safe default.
+3. Paid at the person's **same wage** in the payroll report's estimate. The CSV shows admin hours in their own column (included in the total) so payroll can pay a different rate if needed.
+4. Approve by the **payroll deadline**. Regional managers aren't texted (they never are); they see the count on the Regional page panel and the Overview nav item. Anything still unapproved at the deadline is logged (audit log) and isn't in that payroll; the report shows it as "admin waiting for regional".
+
+Build notes:
+- Admin time is its own table, not punches, so it never mixes into Touchpoint timesheets, attendance or missed-punch checks.
+- "Overlaps in-store time" compares each entry with the manager's in-shop sessions at their store (Touchpoint clock-ins), flagged over 5 minutes (`adminTime.overlapMinutes`). The weekly totals say when Touchpoint timecards don't cover the week yet.
+- An entry must end by midnight the day it started. A clock-in left open on an earlier day blocks a new clock-in until the finish time is set.
+- Changing or deleting time in an approved week removes the approval (audit-logged with the reason) and the manager is told it went back to their regional manager.
+- A manager never approves their own admin time; admins can approve any store's.

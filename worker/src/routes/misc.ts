@@ -22,6 +22,11 @@ import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
 import { buildTimesheet, missedPunches } from './timeclock'
 import { hqStore } from './hq'
+import { calendarDays } from './calendar'
+import { promosFor } from '../lib/promos'
+import { deadlineStatus, publishDeadline, publishedOnTime } from '../../../shared/deadlines'
+import { syncAutoFollowUps } from '../lib/followups'
+import { parseCsv } from '../../../shared/csv'
 
 // ---------------------------------------------------------------------------
 // Me & employee views
@@ -44,6 +49,8 @@ meRoutes.get('/', async (c) => {
     homeStore: atHq ? hq : (stores.find((s) => s.id === user.storeId) ?? null),
     hq: { member: atHq, approver: !!hq && settings.hq.timesheetApproverId === user.id, canSeeTimesheets: !!hq && (user.access === 'admin' || settings.hq.timesheetApproverId === user.id) },
     canSeeReportCards: canSeeReportCards(user, settings),
+    // Store managers log admin time (docs/manager-admin-time.md).
+    adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
     authMode: c.env.AUTH_MODE,
   })
 })
@@ -83,9 +90,15 @@ meRoutes.get('/schedule', async (c) => {
             .orderBy(asc(schema.shifts.startsAt))
         ).map((x) => ({ ...shiftOut(x.s, home.timezone), name: `${x.firstName} ${x.lastName.charAt(0)}.`, role: x.role, mine: x.s.userId === user.id }))
       : []
+  // Home store hours each day, so crew see closures and special hours.
+  const dayHours = home && home.kind === 'store' ? await calendarDays(db, home.id, days) : {}
+  // Promo days at the home store, shown to everyone whether or not they work that day (docs/promos.md §3).
+  const promos = home && home.kind === 'store' ? await promosFor(db, home.id, days[0], days[5]) : []
   return c.json({
     week: ws,
     days,
+    dayHours,
+    promos,
     published: homePublished,
     everyone,
     shifts: visible.map((s) => {
@@ -131,13 +144,22 @@ dashboardRoutes.get('/', async (c) => {
   const store = await storeById(db, storeId)
   const settings = await loadSettings(db)
   const today = todayIn(store.timezone)
-  const [timeOff, people, followUps, raises, missed] = await Promise.all([
+  await syncAutoFollowUps(db, [storeId])
+  const [timeOff, people, followUps, raises, missed, attendance] = await Promise.all([
     db.select().from(schema.timeOff).where(and(eq(schema.timeOff.storeId, storeId), eq(schema.timeOff.status, 'pending'))).orderBy(asc(schema.timeOff.startDate)),
     db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true))),
-    db.select().from(schema.followUps).where(and(eq(schema.followUps.storeId, storeId), isNull(schema.followUps.doneAt))).orderBy(asc(schema.followUps.dueDate)),
+    // A store manager's own raise check is for their regional manager.
+    db
+      .select()
+      .from(schema.followUps)
+      .where(and(eq(schema.followUps.storeId, storeId), isNull(schema.followUps.doneAt), ...(user.access === 'manager' ? [eq(schema.followUps.audience, 'manager')] : [])))
+      .orderBy(asc(schema.followUps.dueDate)),
     db.select().from(schema.raiseRequests).where(eq(schema.raiseRequests.storeId, storeId)).orderBy(desc(schema.raiseRequests.createdAt)).limit(10),
     missedPunches(db, store),
+    db.select({ userId: schema.attendanceFlags.userId, kind: schema.attendanceFlags.kind }).from(schema.attendanceFlags).where(and(eq(schema.attendanceFlags.storeId, storeId), eq(schema.attendanceFlags.status, 'open'))),
   ])
+  // Attendance flags waiting for review (a store manager's own are for the regional).
+  const attendanceOpen = attendance.filter((a) => !(user.access === 'manager' && a.userId === user.id))
   const names = new Map(people.map((p) => [p.id, displayName(p)]))
   const growth = people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, ...growthSchedule(p, settings, today) }))
   const todayShifts = await db
@@ -157,8 +179,12 @@ dashboardRoutes.get('/', async (c) => {
     today,
     timeOff: timeOff.map((t) => ({ ...t, name: names.get(t.userId) ?? '?' })),
     reviewsDue: growth.filter((g) => g.reviewDue),
-    raisesDue: growth.filter((g) => g.raiseDue),
-    followUps: followUps.map((f) => ({ ...f, name: names.get(f.userId) ?? '?', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
+    // Raises are decided through raise checks, which show with the follow-ups.
+    // Only follow-ups due within the next week; the full list is under Team → Follow-ups.
+    followUps: followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
+    followUpsOpen: followUps.length,
+    attendanceOpen: attendanceOpen.length,
+    noShowsOpen: attendanceOpen.filter((a) => a.kind === 'no_show').length,
     raiseRequests: raises.map((r) => ({ ...r, name: names.get(r.userId) ?? '?' })),
     missed,
     onTheClock: [...lastPunch.values()]
@@ -179,11 +205,13 @@ dashboardRoutes.get('/regional', async (c) => {
   const ids = await myManagedStoreIds(db, user)
   const stores = (await allStores(db)).filter((s) => ids.includes(s.id))
   const settings = await loadSettings(db)
-  const [timeOff, people, raises, followUps] = await Promise.all([
+  const [timeOff, people, raises, followUps, allWeeks] = await Promise.all([
     db.select().from(schema.timeOff).where(and(inArray(schema.timeOff.storeId, ids), eq(schema.timeOff.status, 'pending'))),
     db.select().from(schema.users).where(and(inArray(schema.users.storeId, ids), eq(schema.users.active, true))),
     db.select().from(schema.raiseRequests).where(and(inArray(schema.raiseRequests.storeId, ids), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin']))),
     db.select().from(schema.followUps).where(and(inArray(schema.followUps.storeId, ids), isNull(schema.followUps.doneAt))),
+    // One query for every store's weeks (deadlines and on-time rate), not one per store.
+    db.select().from(schema.weeks).where(and(inArray(schema.weeks.storeId, ids), gte(schema.weeks.weekStart, addDays(mondayOf(todayIn('America/Chicago')), -56)))),
   ])
   const out = []
   for (const s of stores) {
@@ -192,7 +220,14 @@ dashboardRoutes.get('/regional', async (c) => {
     const team = people.filter((p) => p.storeId === s.id)
     const growth = team.map((p) => growthSchedule(p, settings, today))
     const weekShifts = await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, s.id), gte(schema.shifts.date, ws), lte(schema.shifts.date, addDays(ws, 5))))
-    const nextWeek = await db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, s.id), eq(schema.weeks.weekStart, addDays(ws, 7))) })
+    const myWeeks = allWeeks.filter((w) => w.storeId === s.id)
+    const deadlines = deadlineStatus(myWeeks.filter((w) => w.weekStart >= ws).map((w) => ({ week: w.weekStart, firstPublishedAt: w.firstPublishedAt })), Date.now(), today, settings.scheduling, s.timezone, settings.scheduling.weeksAhead)
+    // On-time publishing over the last 8 weeks whose deadline has passed (the full numbers belong to the shop report).
+    const recent = Array.from({ length: 8 }, (_, i) => addDays(ws, 7 - i * 7)).filter((w) => publishDeadline(w, settings.scheduling, s.timezone).at < Date.now())
+    const recentWeeks = myWeeks.filter((w) => recent.includes(w.weekStart))
+    // Weeks with no row at all predate the store's use of Crew, so they aren't counted.
+    const counted = recent.filter((w) => recentWeeks.some((x) => x.weekStart === w))
+    const onTime = counted.filter((w) => publishedOnTime(recentWeeks.find((x) => x.weekStart === w)?.firstPublishedAt ?? null, publishDeadline(w, settings.scheduling, s.timezone))).length
     const manager = team.find((p) => p.access === 'manager')
     out.push({
       id: s.id,
@@ -201,12 +236,20 @@ dashboardRoutes.get('/regional', async (c) => {
       teamSize: team.length,
       scheduledMinutes: weekShifts.reduce((a, x) => a + x.segments.reduce((b, y) => b + y.minutes, 0), 0),
       laborCostCents: weekShifts.reduce((a, x) => a + (x.segments.reduce((b, y) => b + y.minutes, 0) / 60) * (team.find((p) => p.id === x.userId)?.wageCents ?? 0), 0),
-      nextWeekPublished: nextWeek?.status === 'published',
+      schedulesOverdue: deadlines.overdue.length,
+      nextDue: deadlines.next ? { week: deadlines.next.week, at: deadlines.next.at, urgent: deadlines.next.urgent } : null,
+      publishedOnTime: { onTime, weeks: counted.length },
       timeOffPending: timeOff.filter((t) => t.storeId === s.id).length,
       reviewsDue: growth.filter((g) => g.reviewDue).length,
-      raisesDue: growth.filter((g) => g.raiseDue).length,
+      // Raise checks waiting on the store manager, and the store manager's own (waiting on the regional).
+      raisesDue: followUps.filter((f) => f.storeId === s.id && f.kind === 'raise_check' && f.audience === 'manager' && f.dueDate <= addDays(today, settings.reviews.dueSoonDays)).length,
+      managerRaiseCheck: (() => {
+        const f = followUps.find((x) => x.storeId === s.id && x.kind === 'raise_check' && x.audience === 'regional' && x.dueDate <= addDays(today, settings.reviews.dueSoonDays))
+        const p = f && team.find((x) => x.id === f.userId)
+        return f ? { id: f.id, name: p ? displayName(p) : '?', dueDate: f.dueDate } : null
+      })(),
       raiseRequests: raises.filter((r) => r.storeId === s.id).length,
-      followUpsDue: followUps.filter((f) => f.storeId === s.id && f.dueDate <= addDays(today, settings.reviews.dueSoonDays)).length,
+      followUpsDue: followUps.filter((f) => f.storeId === s.id && f.audience === 'manager' && f.dueDate <= addDays(today, settings.reviews.dueSoonDays)).length,
       missedPunches: (await missedPunches(db, s)).length,
     })
   }
@@ -240,6 +283,12 @@ adminRoutes.put('/settings', async (c) => {
         if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) fail(422, `${k} must be a positive number.`)
         clean[k] = v
       } else if (t === 'boolean') clean[k] = !!v
+      else if (Array.isArray(defaults[k])) {
+        // Threshold bands, e.g. shopReport.timeOffAnswerDays = [2, 4]
+        const d = defaults[k] as unknown[]
+        if (!Array.isArray(v) || v.length !== d.length || v.some((x) => typeof x !== 'number' || !Number.isFinite(x) || x < 0)) fail(422, `${k} must be ${d.length} positive numbers.`)
+        clean[k] = v
+      }
     }
     await db.insert(schema.settings).values({ key, value: { ...(before[key as keyof typeof before] as object), ...clean } }).onConflictDoUpdate({ target: schema.settings.key, set: { value: { ...(before[key as keyof typeof before] as object), ...clean } } })
   }
@@ -262,11 +311,7 @@ adminRoutes.patch('/stores/:id', async (c) => {
   const b = await body<Partial<typeof s>>(c)
   const patch: Partial<typeof s> = {}
   for (const k of ['name', 'address', 'phone', 'timezone'] as const) if (typeof b[k] === 'string') patch[k] = (b[k] as string).trim()
-  for (const k of ['weekdayOpen', 'weekdayClose', 'saturdayOpen', 'saturdayClose'] as const) {
-    if (b[k] === undefined) continue
-    if (!Number.isInteger(b[k]) || (b[k] as number) < 0 || (b[k] as number) > 1440) fail(422, 'Hours must be valid times.')
-    patch[k] = b[k] as number
-  }
+  // Store hours are set on the store calendar (/calendar/hours), not here.
   await db.update(schema.stores).set(patch).where(eq(schema.stores.id, s.id))
   await audit(db, user, { action: 'update', entity: 'store', entityId: s.id, storeId: s.id, before: s, after: patch })
   return c.json({ ok: true })
@@ -294,36 +339,6 @@ adminRoutes.get('/notifications', async (c) => {
 // ---------------------------------------------------------------------------
 // When I Work team import (open question 10: real export format unknown, so columns match loosely)
 // ---------------------------------------------------------------------------
-
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = []
-  let row: string[] = []
-  let cell = ''
-  let q = false
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]
-    if (q) {
-      if (ch === '"' && text[i + 1] === '"') {
-        cell += '"'
-        i++
-      } else if (ch === '"') q = false
-      else cell += ch
-    } else if (ch === '"') q = true
-    else if (ch === ',' || ch === '\t') {
-      row.push(cell)
-      cell = ''
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++
-      row.push(cell)
-      if (row.some((x) => x.trim())) rows.push(row)
-      row = []
-      cell = ''
-    } else cell += ch
-  }
-  row.push(cell)
-  if (row.some((x) => x.trim())) rows.push(row)
-  return rows
-}
 
 // Edit these lists to match the real When I Work export.
 export const TEAM_COLUMNS: Record<string, string[]> = {
